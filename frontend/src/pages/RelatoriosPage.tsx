@@ -81,16 +81,16 @@ function escapeCsvCell(value: string | number): string {
 function RelatoriosSkeleton() {
   return (
     <div className="space-y-5" aria-busy="true" aria-label="Carregando relatórios">
-      <div className="flex items-center justify-between gap-3">
-        <div className="h-9 w-52 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="h-9 w-full max-w-52 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
         <div className="h-9 w-36 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {Array.from({ length: 4 }).map((_, idx) => (
           <div key={idx} className="h-24 rounded-xl bg-[var(--bg-subtle)] animate-pulse" />
         ))}
       </div>
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
         <div className="h-56 rounded-xl bg-[var(--bg-subtle)] animate-pulse" />
         <div className="h-56 rounded-xl bg-[var(--bg-subtle)] animate-pulse" />
       </div>
@@ -493,7 +493,7 @@ export function RelatoriosPage(_props: RelatoriosPageProps) {
         <div
           role="group"
           aria-label="Período do relatório"
-          className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)]"
+          className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)] max-w-full overflow-x-auto no-scrollbar"
         >
           {PERIOD_OPTIONS.map((option) => {
             const active = period === option.key;
@@ -504,7 +504,7 @@ export function RelatoriosPage(_props: RelatoriosPageProps) {
                 aria-pressed={active}
                 onClick={() => setPeriod(option.key)}
                 className={cn(
-                  "t-press h-8 px-3 rounded-md text-xs font-medium tabular-nums cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
+                  "t-press h-8 px-3 rounded-md text-xs font-medium tabular-nums whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
                   active
                     ? "bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border)]"
                     : "text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent"
@@ -516,7 +516,7 @@ export function RelatoriosPage(_props: RelatoriosPageProps) {
           })}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto shrink-0">
           <Button
             type="button"
             variant="secondary"
@@ -565,7 +565,7 @@ export function RelatoriosPage(_props: RelatoriosPageProps) {
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <KpiCard label="Total de impressoras" value={printers.length} />
         <KpiCard label="Recargas no período" value={displayedRefillsTotal} tone="info" />
         <KpiCard label="Manutenções no período" value={displayedMaintenancesTotal} tone="warn" />
@@ -576,7 +576,7 @@ export function RelatoriosPage(_props: RelatoriosPageProps) {
         />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 items-start">
         <Card>
           <CardHeader className="flex-col items-start gap-0.5">
             <CardTitle>Consumo por tipo de insumo</CardTitle>
@@ -597,8 +597,8 @@ export function RelatoriosPage(_props: RelatoriosPageProps) {
                       : 0;
                   return (
                     <div key={row.supplyId} className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-medium text-[var(--text-primary)] truncate">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-xs">
+                        <span className="font-medium text-[var(--text-primary)] truncate min-w-0">
                           {row.label}
                         </span>
                         <span className="font-mono tabular-nums text-[var(--text-secondary)] shrink-0">
@@ -644,8 +644,8 @@ export function RelatoriosPage(_props: RelatoriosPageProps) {
 
                   return (
                     <div key={row.name} className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-medium text-[var(--text-primary)] truncate">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-xs">
+                        <span className="font-medium text-[var(--text-primary)] truncate min-w-0">
                           {row.name}
                         </span>
                         <span className="text-[var(--text-muted)] tabular-nums shrink-0">
@@ -689,56 +689,98 @@ export function RelatoriosPage(_props: RelatoriosPageProps) {
           {printerIncidence.length === 0 ? (
             <EmptyState message="Nenhuma ocorrência de recarga ou manutenção no período selecionado." />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-[13px] border-collapse">
-                <thead>
-                  <tr className="border-b border-[var(--border)] text-xs font-medium text-[var(--text-muted)]">
-                    <th className="text-left py-2.5 pl-5 pr-3 font-medium whitespace-nowrap">
-                      Impressora
-                    </th>
-                    <th className="text-left py-2.5 px-3 font-medium whitespace-nowrap">
-                      Status
-                    </th>
-                    <th className="text-right py-2.5 px-3 font-medium whitespace-nowrap">
-                      Recargas
-                    </th>
-                    <th className="text-right py-2.5 px-3 font-medium whitespace-nowrap">
-                      Manutenções
-                    </th>
-                    <th className="text-right py-2.5 pl-3 pr-5 font-medium whitespace-nowrap">
-                      Total
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {printerIncidence.map((row) => (
-                    <tr
-                      key={row.printerId}
-                      className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
-                    >
-                      <td className="py-2.5 pl-5 pr-3">
-                        <div className="font-medium text-[var(--text-primary)]">{row.name}</div>
-                        <div className="text-xs text-[var(--text-muted)]">{row.department}</div>
-                      </td>
-                      <td className="py-2.5 px-3 whitespace-nowrap">
-                        <Badge tone={getPrinterStatusTone(row.statusName)} dot>
-                          {row.statusName}
-                        </Badge>
-                      </td>
-                      <td className="py-2.5 px-3 text-right tabular-nums text-[var(--text-secondary)]">
-                        {row.refills}
-                      </td>
-                      <td className="py-2.5 px-3 text-right tabular-nums text-[var(--text-secondary)]">
-                        {row.maintenances}
-                      </td>
-                      <td className="py-2.5 pl-3 pr-5 text-right tabular-nums font-medium text-[var(--text-primary)]">
-                        {row.total}
-                      </td>
+            <>
+              <div className="md:hidden divide-y divide-[var(--border-subtle)]">
+                {printerIncidence.map((row) => (
+                  <div key={row.printerId} className="p-4 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[13px] font-medium text-[var(--text-primary)] truncate">
+                          {row.name}
+                        </div>
+                        <div className="text-xs text-[var(--text-muted)] truncate">
+                          {row.department}
+                        </div>
+                      </div>
+                      <Badge tone={getPrinterStatusTone(row.statusName)} dot className="shrink-0">
+                        {row.statusName}
+                      </Badge>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 pt-1 text-xs">
+                      <div>
+                        <span className="text-[var(--text-muted)] block">Recargas</span>
+                        <span className="font-medium tabular-nums text-[var(--text-secondary)]">
+                          {row.refills}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[var(--text-muted)] block">Manutenções</span>
+                        <span className="font-medium tabular-nums text-[var(--text-secondary)]">
+                          {row.maintenances}
+                        </span>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-[var(--text-muted)] block">Total</span>
+                        <span className="font-semibold tabular-nums text-[var(--text-primary)]">
+                          {row.total}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-[13px] border-collapse">
+                  <thead>
+                    <tr className="border-b border-[var(--border)] text-xs font-medium text-[var(--text-muted)]">
+                      <th className="text-left py-2.5 pl-5 pr-3 font-medium whitespace-nowrap">
+                        Impressora
+                      </th>
+                      <th className="text-left py-2.5 px-3 font-medium whitespace-nowrap">
+                        Status
+                      </th>
+                      <th className="text-right py-2.5 px-3 font-medium whitespace-nowrap">
+                        Recargas
+                      </th>
+                      <th className="text-right py-2.5 px-3 font-medium whitespace-nowrap">
+                        Manutenções
+                      </th>
+                      <th className="text-right py-2.5 pl-3 pr-5 font-medium whitespace-nowrap">
+                        Total
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {printerIncidence.map((row) => (
+                      <tr
+                        key={row.printerId}
+                        className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
+                      >
+                        <td className="py-2.5 pl-5 pr-3">
+                          <div className="font-medium text-[var(--text-primary)]">{row.name}</div>
+                          <div className="text-xs text-[var(--text-muted)]">{row.department}</div>
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <Badge tone={getPrinterStatusTone(row.statusName)} dot>
+                            {row.statusName}
+                          </Badge>
+                        </td>
+                        <td className="py-2.5 px-3 text-right tabular-nums text-[var(--text-secondary)]">
+                          {row.refills}
+                        </td>
+                        <td className="py-2.5 px-3 text-right tabular-nums text-[var(--text-secondary)]">
+                          {row.maintenances}
+                        </td>
+                        <td className="py-2.5 pl-3 pr-5 text-right tabular-nums font-medium text-[var(--text-primary)]">
+                          {row.total}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>

@@ -146,15 +146,15 @@ function AlertsSkeleton() {
       <CardContent className="p-0">
         <div className="divide-y divide-[var(--border-subtle)]">
           {Array.from({ length: 5 }).map((_, idx) => (
-            <div key={idx} className="flex items-center justify-between gap-4 px-5 py-3.5">
+            <div key={idx} className="flex items-center justify-between gap-3 sm:gap-4 px-4 sm:px-5 py-3.5">
               <div className="flex items-center gap-3 flex-1 min-w-0">
                 <div className="w-2 h-2 rounded-full bg-[var(--bg-subtle)] animate-pulse shrink-0" />
-                <div className="space-y-1.5 flex-1">
-                  <div className="h-4 w-48 rounded bg-[var(--bg-subtle)] animate-pulse" />
+                <div className="space-y-1.5 flex-1 min-w-0">
+                  <div className="h-4 w-48 max-w-full rounded bg-[var(--bg-subtle)] animate-pulse" />
                   <div className="h-3.5 w-72 max-w-full rounded bg-[var(--bg-subtle)] animate-pulse" />
                 </div>
               </div>
-              <div className="h-4 w-24 rounded bg-[var(--bg-subtle)] animate-pulse shrink-0" />
+              <div className="h-4 w-16 sm:w-24 rounded bg-[var(--bg-subtle)] animate-pulse shrink-0" />
             </div>
           ))}
         </div>
@@ -243,17 +243,17 @@ function EditAlertModal({
           onClose();
         }
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-[2px]"
     >
-      <Card className="t-panel-reveal w-full max-w-md bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
-        <CardHeader className="flex-col items-start gap-1">
+      <Card className="t-panel-reveal w-full max-w-lg max-h-[90dvh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
+        <CardHeader className="flex-col items-start gap-1 shrink-0">
           <CardTitle id="alert-edit-title">Editar alerta</CardTitle>
           <CardDescription>
             Atualize os dados da ocorrência selecionada.
           </CardDescription>
         </CardHeader>
 
-        <CardContent>
+        <CardContent className="overflow-y-auto flex-1 min-h-0">
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
             {activeError && (
               <div
@@ -362,11 +362,17 @@ function EditAlertModal({
               />
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <Button type="button" variant="secondary" disabled={submitting} onClick={onClose}>
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="secondary"
+                className="w-full sm:w-auto"
+                disabled={submitting}
+                onClick={onClose}
+              >
                 Cancelar
               </Button>
-              <Button type="submit" variant="primary" disabled={submitting}>
+              <Button type="submit" variant="primary" className="w-full sm:w-auto" disabled={submitting}>
                 {submitting ? "Salvando..." : "Salvar alterações"}
               </Button>
             </div>
@@ -414,10 +420,10 @@ function DeleteAlertModal({
           onClose();
         }
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-[2px]"
     >
-      <Card className="t-panel-reveal w-full max-w-md bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
-        <CardHeader className="flex-col items-start gap-1">
+      <Card className="t-panel-reveal w-full max-w-lg max-h-[90dvh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
+        <CardHeader className="flex-col items-start gap-1 shrink-0">
           <CardTitle id="alert-delete-title">Excluir alerta</CardTitle>
           <CardDescription>
             Tem certeza que deseja excluir o alerta{" "}
@@ -431,7 +437,7 @@ function DeleteAlertModal({
           </CardDescription>
         </CardHeader>
 
-        <CardContent className="space-y-4">
+        <CardContent className="overflow-y-auto flex-1 min-h-0 space-y-4">
           {error && (
             <div
               role="alert"
@@ -441,11 +447,23 @@ function DeleteAlertModal({
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2">
-            <Button type="button" variant="secondary" disabled={deleting} onClick={onClose}>
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              className="w-full sm:w-auto"
+              disabled={deleting}
+              onClick={onClose}
+            >
               Cancelar
             </Button>
-            <Button type="button" variant="destructive" disabled={deleting} onClick={onConfirm}>
+            <Button
+              type="button"
+              variant="destructive"
+              className="w-full sm:w-auto"
+              disabled={deleting}
+              onClick={onConfirm}
+            >
               {deleting ? "Excluindo..." : "Excluir"}
             </Button>
           </div>
@@ -865,9 +883,9 @@ export function AlertasPage() {
         ]}
       />
 
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
-          <div className="relative flex-1 min-w-[200px] sm:max-w-xs">
+          <div className="relative min-w-0 w-full sm:w-auto sm:flex-1 sm:min-w-[200px] sm:max-w-xs">
             <Search
               className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none"
               aria-hidden="true"
@@ -895,54 +913,56 @@ export function AlertasPage() {
             ))}
           </NativeSelect>
 
-          <div
-            role="group"
-            aria-label="Atalhos de período"
-            className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)]"
-          >
-            {PERIOD_PRESETS.map((preset) => {
-              const isActive = activePreset === preset.days;
-              return (
-                <button
-                  key={preset.days}
-                  type="button"
-                  onClick={() => handleSelectPreset(preset.days)}
-                  aria-pressed={isActive}
-                  className={cn(
-                    "t-press h-8 px-2.5 rounded-md text-xs font-medium tabular-nums cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
-                    isActive
-                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border)]"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent"
-                  )}
-                >
-                  {preset.label}
-                </button>
-              );
-            })}
-          </div>
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto max-w-full">
+            <div
+              role="group"
+              aria-label="Atalhos de período"
+              className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)] shrink-0"
+            >
+              {PERIOD_PRESETS.map((preset) => {
+                const isActive = activePreset === preset.days;
+                return (
+                  <button
+                    key={preset.days}
+                    type="button"
+                    onClick={() => handleSelectPreset(preset.days)}
+                    aria-pressed={isActive}
+                    className={cn(
+                      "t-press h-8 px-2.5 rounded-md text-xs font-medium tabular-nums cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
+                      isActive
+                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border)]"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent"
+                    )}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
 
-          <div className="flex items-center gap-1.5">
-            <Input
-              type="date"
-              value={timeStart}
-              onChange={(event) => setTimeStart(event.target.value)}
-              aria-label="Data inicial"
-              className="w-36 tabular-nums"
-            />
-            <span className="text-xs text-[var(--text-muted)]" aria-hidden="true">
-              até
-            </span>
-            <Input
-              type="date"
-              value={timeEnd}
-              onChange={(event) => setTimeEnd(event.target.value)}
-              aria-label="Data final"
-              className="w-36 tabular-nums"
-            />
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <Input
+                type="date"
+                value={timeStart}
+                onChange={(event) => setTimeStart(event.target.value)}
+                aria-label="Data inicial"
+                className="w-36 tabular-nums"
+              />
+              <span className="text-xs text-[var(--text-muted)]" aria-hidden="true">
+                até
+              </span>
+              <Input
+                type="date"
+                value={timeEnd}
+                onChange={(event) => setTimeEnd(event.target.value)}
+                aria-label="Data final"
+                className="w-36 tabular-nums"
+              />
+            </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center justify-end gap-2 w-full xl:w-auto shrink-0">
           <Button
             type="button"
             variant="secondary"
@@ -1057,7 +1077,7 @@ export function AlertasPage() {
                 </CardContent>
               ) : (
                 <>
-                  <CardContent className="p-5 divide-y divide-[var(--border-subtle)]">
+                  <CardContent className="p-4 sm:p-5 divide-y divide-[var(--border-subtle)]">
                     {filteredAlerts.map((item) => {
                       const printerName =
                         printerNameById.get(item.printer_id) ??
@@ -1072,11 +1092,11 @@ export function AlertasPage() {
                         <div
                           key={item.id}
                           className={cn(
-                            "flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 py-3 first:pt-0 last:pb-0",
+                            "flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 py-3 first:pt-0 last:pb-0 min-w-0",
                             isAcknowledged && "opacity-55"
                           )}
                         >
-                          <div className="flex items-start gap-2.5 min-w-0">
+                          <div className="flex items-start gap-2.5 min-w-0 flex-1">
                             <span
                               className={cn(
                                 "w-2 h-2 rounded-full shrink-0 mt-1.5",
@@ -1084,15 +1104,15 @@ export function AlertasPage() {
                               )}
                               aria-hidden="true"
                             />
-                            <div className="min-w-0">
-                              <div className="text-[13px] text-[var(--text-secondary)]">
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[13px] text-[var(--text-secondary)] break-words">
                                 <strong className="font-medium text-[var(--text-primary)]">
                                   {printerName}
                                 </strong>
                                 {" — "}
                                 {descriptionText}
                               </div>
-                              <div className="mt-1.5 flex items-center gap-2">
+                              <div className="mt-1.5 flex flex-wrap items-center gap-2">
                                 <Badge tone={tone}>{formattedLabel}</Badge>
                                 <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
                                   {formatRelativeDate(item.date)}
@@ -1101,7 +1121,7 @@ export function AlertasPage() {
                             </div>
                           </div>
 
-                          <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pl-4 sm:pl-0">
+                          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0 pl-4 sm:pl-0">
                             <button
                               type="button"
                               onClick={() => navigateToPage("impressoras")}

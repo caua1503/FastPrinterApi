@@ -243,29 +243,29 @@ function formatForecastDeadline(nextRefill: string | null): {
 function DashboardSkeleton() {
   return (
     <div className="space-y-5" aria-busy="true" aria-label="Carregando dashboard">
-      <div className="flex items-center justify-between gap-3">
-        <div className="h-4 w-56 rounded bg-[var(--bg-subtle)] animate-pulse" />
-        <div className="flex items-center gap-2">
-          <div className="h-8 w-24 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
-          <div className="h-8 w-28 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+      <div className="flex flex-col items-stretch sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="h-4 w-56 max-w-full rounded bg-[var(--bg-subtle)] animate-pulse" />
+        <div className="grid grid-cols-2 gap-2 w-full sm:flex sm:w-auto sm:items-center">
+          <div className="h-8 w-full sm:w-24 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+          <div className="h-8 w-full sm:w-28 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {Array.from({ length: 4 }).map((_, idx) => (
           <div
             key={idx}
-            className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-5 space-y-3"
+            className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-3.5 sm:px-[18px] sm:py-4 space-y-3 min-w-0"
           >
             <div className="h-3 w-24 rounded bg-[var(--bg-subtle)] animate-pulse" />
             <div className="h-7 w-16 rounded bg-[var(--bg-subtle)] animate-pulse" />
-            <div className="h-3 w-28 rounded bg-[var(--bg-subtle)] animate-pulse" />
+            <div className="h-3 w-28 max-w-full rounded bg-[var(--bg-subtle)] animate-pulse" />
           </div>
         ))}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr] gap-4">
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
             <div className="h-4 w-44 rounded bg-[var(--bg-subtle)] animate-pulse" />
           </CardHeader>
@@ -276,7 +276,7 @@ function DashboardSkeleton() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
             <div className="h-4 w-28 rounded bg-[var(--bg-subtle)] animate-pulse" />
           </CardHeader>
@@ -292,7 +292,7 @@ function DashboardSkeleton() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
             <div className="h-4 w-36 rounded bg-[var(--bg-subtle)] animate-pulse" />
           </CardHeader>
@@ -302,7 +302,7 @@ function DashboardSkeleton() {
             ))}
           </CardContent>
         </Card>
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
             <div className="h-4 w-40 rounded bg-[var(--bg-subtle)] animate-pulse" />
           </CardHeader>
@@ -917,27 +917,33 @@ export function DashboardPage({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-[var(--text-muted)] tabular-nums">
+      <div className="flex flex-col items-stretch sm:flex-row sm:items-center sm:justify-between gap-3">
+        <p className="text-xs leading-relaxed text-[var(--text-muted)] tabular-nums">
           {fleetStats.totalPrinters} impressora{fleetStats.totalPrinters === 1 ? "" : "s"} ·{" "}
           {departmentsCount} departamento{departmentsCount === 1 ? "" : "s"}
           {lastUpdated ? ` · Atualizado às ${formatTimeHHMM(lastUpdated)}` : ""}
         </p>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div
+          className={cn(
+            canRegister ? "grid grid-cols-2 gap-2 w-full" : "flex w-full",
+            "sm:flex sm:w-auto sm:items-center shrink-0"
+          )}
+        >
           <Button
             type="button"
             variant="secondary"
             size="sm"
             onClick={handleRefresh}
             disabled={refreshing || isInitialLoading}
+            className="w-full sm:w-auto"
           >
             <RefreshCw className={cn("w-3.5 h-3.5", refreshing && "animate-spin")} aria-hidden="true" />
             <span>Atualizar</span>
           </Button>
 
           {canRegister && (
-            <div ref={registerMenuRef} className="relative">
+            <div ref={registerMenuRef} className="relative w-full sm:w-auto">
               <Button
                 ref={registerTriggerRef}
                 type="button"
@@ -946,6 +952,7 @@ export function DashboardPage({
                 aria-haspopup="menu"
                 aria-expanded={registerMenuOpen}
                 onClick={() => setRegisterMenuOpen((prev) => !prev)}
+                className="w-full sm:w-auto"
               >
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Registrar</span>
@@ -956,7 +963,7 @@ export function DashboardPage({
                 <div
                   role="menu"
                   aria-label="Atalhos de registro"
-                  className="t-dropdown absolute right-0 mt-1.5 w-48 rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] p-1.5 shadow-sm z-30"
+                  className="t-dropdown absolute right-0 mt-1.5 w-48 max-w-[calc(100vw-1.5rem)] rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] p-1.5 shadow-sm z-30"
                 >
                   <button
                     type="button"
@@ -1028,7 +1035,7 @@ export function DashboardPage({
 
           {(isPreviewMode || summary) && (
             <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                 <KpiCard
                   label="Saúde da frota"
                   value={`${fleetStats.okCount}/${fleetStats.totalPrinters} OK`}
@@ -1102,15 +1109,15 @@ export function DashboardPage({
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr] gap-5 items-start">
-                <Card>
-                  <CardHeader className="py-0">
+                <Card className="min-w-0">
+                  <CardHeader className="py-0 min-w-0">
                     <UnderlineTabs
                       items={ACTIVITY_TABS}
                       value={activityTab}
                       onChange={setActivityTab}
                       ariaLabel="Atividades recentes"
                       size="sm"
-                      className="border-b-0"
+                      className="border-b-0 min-w-0 flex-1"
                     />
                     {canRegister && (
                       <CardAction>
@@ -1138,54 +1145,81 @@ export function DashboardPage({
                         }
                       />
                     ) : (
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-[13px] border-collapse">
-                          <thead>
-                            <tr className="text-xs font-medium text-[var(--text-muted)] border-b border-[var(--border)]">
-                              <th className="text-left py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
-                                Impressora
-                              </th>
-                              <th className="text-left py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
-                                Data
-                              </th>
-                              <th className="text-right py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
-                                {activityTab === "refills" ? "Insumo" : "Tipo"}
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {activeActivityRows.map((row) => (
-                              <tr
-                                key={row.key}
-                                className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
-                              >
-                                <td className="py-2.5 px-3 first:pl-5 last:pr-5">
-                                  <div className="font-medium leading-[1.3] text-[var(--text-primary)]">
+                      <>
+                        <div className="md:hidden divide-y divide-[var(--border-subtle)]">
+                          {activeActivityRows.map((row) => (
+                            <div key={row.key} className="px-4 py-3 space-y-1.5">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="text-[13px] font-medium leading-[1.3] text-[var(--text-primary)] truncate">
                                     {row.printerName}
                                   </div>
-                                  <div className="text-xs leading-[1.3] text-[var(--text-muted)] mt-0.5">
+                                  <div className="text-xs leading-[1.3] text-[var(--text-muted)] mt-0.5 truncate">
                                     {row.departmentName}
                                   </div>
-                                </td>
-                                <td className="py-2.5 px-3 first:pl-5 last:pr-5 tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
+                                </div>
+                                <span className="text-xs tabular-nums text-[var(--text-secondary)] shrink-0">
                                   {row.date}
-                                </td>
-                                <td className="py-2.5 px-3 first:pl-5 last:pr-5 text-right">
-                                  <Badge tone={row.badgeTone} dot>
-                                    {row.badgeLabel}
-                                  </Badge>
-                                </td>
+                                </span>
+                              </div>
+                              <div>
+                                <Badge tone={row.badgeTone} dot className="max-w-full">
+                                  <span className="truncate">{row.badgeLabel}</span>
+                                </Badge>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="hidden md:block overflow-x-auto">
+                          <table className="w-full text-[13px] border-collapse">
+                            <thead>
+                              <tr className="text-xs font-medium text-[var(--text-muted)] border-b border-[var(--border)]">
+                                <th className="text-left py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
+                                  Impressora
+                                </th>
+                                <th className="text-left py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
+                                  Data
+                                </th>
+                                <th className="text-right py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
+                                  {activityTab === "refills" ? "Insumo" : "Tipo"}
+                                </th>
                               </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
+                            </thead>
+                            <tbody>
+                              {activeActivityRows.map((row) => (
+                                <tr
+                                  key={row.key}
+                                  className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
+                                >
+                                  <td className="py-2.5 px-3 first:pl-5 last:pr-5">
+                                    <div className="font-medium leading-[1.3] text-[var(--text-primary)]">
+                                      {row.printerName}
+                                    </div>
+                                    <div className="text-xs leading-[1.3] text-[var(--text-muted)] mt-0.5">
+                                      {row.departmentName}
+                                    </div>
+                                  </td>
+                                  <td className="py-2.5 px-3 first:pl-5 last:pr-5 tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
+                                    {row.date}
+                                  </td>
+                                  <td className="py-2.5 px-3 first:pl-5 last:pr-5 text-right">
+                                    <Badge tone={row.badgeTone} dot>
+                                      {row.badgeLabel}
+                                    </Badge>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </>
                     )}
                   </CardContent>
                 </Card>
 
-                <Card>
-                  <CardHeader className="py-3.5 px-5">
+                <Card className="min-w-0">
+                  <CardHeader className="py-3.5 px-4 sm:px-5">
                     <div className="flex items-center gap-2 min-w-0">
                       <CardTitle>Alertas recentes</CardTitle>
                       {unreadAlertsCount > 0 && (
@@ -1206,7 +1240,7 @@ export function DashboardPage({
                       </CardAction>
                     )}
                   </CardHeader>
-                  <CardContent className={alertRows.length === 0 ? "p-0" : "p-5"}>
+                  <CardContent className={alertRows.length === 0 ? "p-0" : "p-4 sm:p-5"}>
                     {alertRows.length === 0 ? (
                       <EmptyState message="Nenhum alerta recente no momento." />
                     ) : (
@@ -1246,7 +1280,7 @@ export function DashboardPage({
                                     onClick={() => acknowledgeAlert(alert.id)}
                                     aria-label={`Reconhecer alerta de ${alert.printerName}`}
                                     title="Marcar visto"
-                                    className="t-press inline-flex items-center justify-center w-[26px] h-[26px] rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                                    className="t-press inline-flex items-center justify-center size-8 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
                                   >
                                     <Check className="w-3.5 h-3.5" aria-hidden="true" />
                                   </button>
@@ -1262,8 +1296,8 @@ export function DashboardPage({
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
-                <Card id="previsoes-widget" className={cn(forecastPulse && "t-focus-pulse")}>
-                  <CardHeader className="py-3.5 px-5">
+                <Card id="previsoes-widget" className={cn("min-w-0", forecastPulse && "t-focus-pulse")}>
+                  <CardHeader className="py-3.5 px-4 sm:px-5">
                     <CardTitle>Próximas previsões</CardTitle>
                     <CardAction>
                       <button
@@ -1275,7 +1309,7 @@ export function DashboardPage({
                       </button>
                     </CardAction>
                   </CardHeader>
-                  <CardContent className={forecastItems.length === 0 ? "p-0" : "p-5"}>
+                  <CardContent className={forecastItems.length === 0 ? "p-0" : "p-4 sm:p-5"}>
                     {forecastItems.length === 0 ? (
                       <EmptyState message="Nenhuma previsão de manutenção disponível." />
                     ) : (
@@ -1293,7 +1327,7 @@ export function DashboardPage({
                               key={item.printerId}
                               type="button"
                               onClick={() => navigateToPage("impressoras")}
-                              className="t-press w-full flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0 text-left cursor-pointer hover:bg-[var(--bg-hover)]/60 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                              className="t-press w-full flex flex-col items-stretch sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 py-3 first:pt-0 last:pb-0 text-left cursor-pointer hover:bg-[var(--bg-hover)]/60 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
                             >
                               <div className="min-w-0">
                                 <div className="text-[13px] font-medium leading-[1.3] text-[var(--text-primary)] truncate">
@@ -1304,9 +1338,9 @@ export function DashboardPage({
                                 </div>
                               </div>
 
-                              <div className="flex items-center gap-2 shrink-0">
+                              <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
                                 {item.cleaningPct !== null && (
-                                  <div className="w-[92px] text-right">
+                                  <div className="w-24 sm:w-[92px] sm:text-right">
                                     <div className="text-[11px] text-[var(--text-muted)] tabular-nums mb-1">
                                       Lixeira {item.cleaningPct}%
                                     </div>
@@ -1335,15 +1369,15 @@ export function DashboardPage({
                   </CardContent>
                 </Card>
 
-                <Card>
-                  <CardHeader className="py-0">
+                <Card className="min-w-0">
+                  <CardHeader className="py-0 min-w-0">
                     <UnderlineTabs
                       items={HEALTH_TABS}
                       value={healthTab}
                       onChange={setHealthTab}
                       ariaLabel="Visão de saúde por departamento ou insumo"
                       size="sm"
-                      className="border-b-0"
+                      className="border-b-0 min-w-0 flex-1"
                     />
                   </CardHeader>
                   <CardContent
@@ -1352,7 +1386,7 @@ export function DashboardPage({
                         ? departmentHealthRows.length === 0
                         : supplyUsageRows.length === 0)
                         ? "p-0"
-                        : "p-5"
+                        : "p-4 sm:p-5"
                     }
                   >
                     {healthTab === "departments" ? (
@@ -1382,7 +1416,7 @@ export function DashboardPage({
                                 }
                                 className="t-press w-full text-left hover:bg-[var(--bg-hover)] rounded-lg p-2 -mx-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
                               >
-                                <div className="flex items-center justify-between gap-3 text-[13px] mb-1.5">
+                                <div className="flex items-center justify-between gap-3 text-[13px] mb-1.5 min-w-0">
                                   <span className="font-medium text-[var(--text-primary)] truncate">
                                     {dept.name}{" "}
                                     <span className="font-normal text-[var(--text-muted)] tabular-nums">
@@ -1435,7 +1469,7 @@ export function DashboardPage({
                           const widthPct = Math.round((supply.count / maxSupplyCount) * 100);
                           return (
                             <div key={supply.id}>
-                              <div className="flex items-center justify-between gap-3 text-[13px] mb-1.5">
+                              <div className="flex items-center justify-between gap-3 text-[13px] mb-1.5 min-w-0">
                                 <div className="min-w-0">
                                   <span className="font-medium text-[var(--text-primary)] truncate block">
                                     {supply.name}

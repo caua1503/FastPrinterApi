@@ -50,12 +50,12 @@ export function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-[var(--bg-canvas)] text-[var(--text-primary)] p-6">
-      <div className="fixed top-5 right-5 z-10">
+    <div className="min-h-screen min-h-dvh overflow-x-clip flex flex-col items-center justify-center bg-[var(--bg-canvas)] text-[var(--text-primary)] px-4 py-6">
+      <div className="fixed top-4 right-4 sm:top-5 sm:right-5 z-10">
         <ThemeSwitcher />
       </div>
 
-      <div className="w-full max-w-[380px] t-panel-reveal">
+      <div className="w-full max-w-sm t-panel-reveal">
         <Card className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
           <CardContent className="p-5 space-y-4">
             <div className="flex items-start justify-between gap-3">
@@ -174,7 +174,7 @@ export function LoginPage() {
             </form>
 
             {isPreview && (
-              <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
+              <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
                 <Button
                   type="button"
                   variant="ghost"
