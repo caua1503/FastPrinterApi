@@ -2,11 +2,37 @@ from datetime import date
 from http import HTTPStatus
 
 import pytest
+import pytest_asyncio
+import redis.asyncio as redis
 from sqlalchemy.exc import IntegrityError
 
+from app.helpers.database_helper import get_redis_client
+from app.main import app
 from app.models import Printer, PrinterMaintenanceInfo
+from app.services.printer_service import PRINTER_SUGGESTIONS_CACHE_KEY, PRINTER_SUGGESTIONS_CACHE_TTL_SECONDS
 
 NONEXISTENT_ID = 99999
+EXPECTED_DUAL_COUNT = 2
+
+
+@pytest_asyncio.fixture
+async def test_redis(client_redis):
+    client = redis.Redis(
+        host=client_redis.get_container_host_ip(),
+        port=client_redis.get_exposed_port(6379),
+        decode_responses=True,
+    )
+    try:
+        yield client
+    finally:
+        await client.aclose()
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def clear_printer_suggestions_cache(test_redis: redis.Redis):
+    await test_redis.delete(PRINTER_SUGGESTIONS_CACHE_KEY)
+    yield
+    await test_redis.delete(PRINTER_SUGGESTIONS_CACHE_KEY)
 
 
 @pytest.mark.asyncio
@@ -643,3 +669,472 @@ async def test_printer_db_constraints_enforce_connection_type_and_network_ip(ses
     with pytest.raises(IntegrityError):
         await session.flush()
     await session.rollback()
+
+
+@pytest.mark.asyncio
+async def test_get_printer_suggestions_requires_auth(client):
+    response = client.get("/api/v1/printer/suggestions")
+    assert response.status_code == HTTPStatus.UNAUTHORIZED
+
+
+@pytest.mark.asyncio
+async def test_get_printer_suggestions_guest_forbidden(client, guest_token):
+    response = client.get("/api/v1/printer/suggestions", headers={"Authorization": f"Bearer {guest_token}"})
+    assert response.status_code == HTTPStatus.FORBIDDEN
+
+
+@pytest.mark.asyncio
+async def test_get_printer_suggestions_empty_db(client, member_token):
+    response = client.get("/api/v1/printer/suggestions", headers={"Authorization": f"Bearer {member_token}"})
+    assert response.status_code == HTTPStatus.OK
+    assert response.json() == {"brands": [], "models": [], "names": []}
+
+
+@pytest.mark.asyncio
+async def test_get_printer_suggestions_populated_ordering(client, status, supply, department, member_token):
+    headers = {"Authorization": f"Bearer {member_token}"}
+    printers_to_create = [
+        {"name": "Gamma", "brand": "Epson", "model": "L3250"},
+        {"name": "alpha", "brand": "Epson", "model": "L3250"},
+        {"name": "beta", "brand": "Canon", "model": "G3110"},
+        {"name": "Delta", "brand": "brother", "model": "HL-1212W"},
+        {"name": "Echo", "brand": "Zebra", "model": "SharedModel"},
+        {"name": "Foxtrot", "brand": "alphaBrand", "model": "SharedModel"},
+    ]
+    for item in printers_to_create:
+        response = client.post(
+            "/api/v1/printer/",
+            json=_printer_payload(department.id, supply.id, status.id, connection_type="local", **item),
+            headers=headers,
+        )
+        assert response.status_code == HTTPStatus.CREATED
+
+    response = client.get("/api/v1/printer/suggestions", headers=headers)
+    assert response.status_code == HTTPStatus.OK
+    assert response.json() == {
+        "brands": [
+            {"value": "Epson", "count": EXPECTED_DUAL_COUNT},
+            {"value": "alphaBrand", "count": 1},
+            {"value": "brother", "count": 1},
+            {"value": "Canon", "count": 1},
+            {"value": "Zebra", "count": 1},
+        ],
+        "models": [
+            {"value": "L3250", "brand": "Epson", "count": EXPECTED_DUAL_COUNT},
+            {"value": "G3110", "brand": "Canon", "count": 1},
+            {"value": "HL-1212W", "brand": "brother", "count": 1},
+            {"value": "SharedModel", "brand": "alphaBrand", "count": 1},
+            {"value": "SharedModel", "brand": "Zebra", "count": 1},
+        ],
+        "names": [
+            {"value": "alpha", "brand": "Epson", "model": "L3250"},
+            {"value": "beta", "brand": "Canon", "model": "G3110"},
+            {"value": "Delta", "brand": "brother", "model": "HL-1212W"},
+            {"value": "Echo", "brand": "Zebra", "model": "SharedModel"},
+            {"value": "Foxtrot", "brand": "alphaBrand", "model": "SharedModel"},
+            {"value": "Gamma", "brand": "Epson", "model": "L3250"},
+        ],
+    }
+
+
+@pytest.mark.asyncio
+async def test_printer_suggestions_redis_cache_hit_and_invalidation(  # noqa: PLR0917, PLR0913
+    client, session, test_redis, status, supply, department, member_token
+):
+    headers = {"Authorization": f"Bearer {member_token}"}
+
+    created = client.post(
+        "/api/v1/printer/",
+        json=_printer_payload(
+            department.id,
+            supply.id,
+            status.id,
+            name="Recepção 01",
+            brand="Epson",
+            model="L3250",
+            connection_type="local",
+        ),
+        headers=headers,
+    )
+    assert created.status_code == HTTPStatus.CREATED
+    printer_id = created.json()["id"]
+
+    assert await test_redis.get(PRINTER_SUGGESTIONS_CACHE_KEY) is None
+
+    first_response = client.get("/api/v1/printer/suggestions", headers=headers)
+    assert first_response.status_code == HTTPStatus.OK
+    expected_initial = {
+        "brands": [{"value": "Epson", "count": 1}],
+        "models": [{"value": "L3250", "brand": "Epson", "count": 1}],
+        "names": [{"value": "Recepção 01", "brand": "Epson", "model": "L3250"}],
+    }
+    assert first_response.json() == expected_initial
+
+    assert await test_redis.get(PRINTER_SUGGESTIONS_CACHE_KEY) is not None
+    ttl = await test_redis.ttl(PRINTER_SUGGESTIONS_CACHE_KEY)
+    assert 0 < ttl <= PRINTER_SUGGESTIONS_CACHE_TTL_SECONDS
+
+    session.add(
+        Printer(
+            name="Direct DB Printer",
+            brand="HiddenBrand",
+            model="HiddenModel",
+            status_id=status.id,
+            supply_id=supply.id,
+            department_id=department.id,
+            connection_type="local",
+            description=None,
+            forecast=None,
+            last_refill=None,
+            last_maintenance=None,
+            last_check=None,
+        )
+    )
+    await session.commit()
+
+    second_response = client.get("/api/v1/printer/suggestions", headers=headers)
+    assert second_response.status_code == HTTPStatus.OK
+    assert second_response.json() == expected_initial
+
+    post_response = client.post(
+        "/api/v1/printer/",
+        json=_printer_payload(
+            department.id, supply.id, status.id, name="Financeiro 01", brand="HP", model="M404", connection_type="local"
+        ),
+        headers=headers,
+    )
+    assert post_response.status_code == HTTPStatus.CREATED
+    assert await test_redis.exists(PRINTER_SUGGESTIONS_CACHE_KEY) == 0
+
+    repopulated = client.get("/api/v1/printer/suggestions", headers=headers)
+    assert repopulated.status_code == HTTPStatus.OK
+    assert await test_redis.exists(PRINTER_SUGGESTIONS_CACHE_KEY) == 1
+    assert any(item["value"] == "HP" for item in repopulated.json()["brands"])
+
+    put_response = client.put(
+        f"/api/v1/printer/{printer_id}",
+        json={"name": "Recepção Atualizada"},
+        headers=headers,
+    )
+    assert put_response.status_code == HTTPStatus.OK
+    assert await test_redis.exists(PRINTER_SUGGESTIONS_CACHE_KEY) == 0
+
+    after_put = client.get("/api/v1/printer/suggestions", headers=headers)
+    assert after_put.status_code == HTTPStatus.OK
+    assert await test_redis.exists(PRINTER_SUGGESTIONS_CACHE_KEY) == 1
+    assert any(item["value"] == "Recepção Atualizada" for item in after_put.json()["names"])
+
+    delete_response = client.delete(f"/api/v1/printer/{printer_id}", headers=headers)
+    assert delete_response.status_code == HTTPStatus.NO_CONTENT
+    assert await test_redis.exists(PRINTER_SUGGESTIONS_CACHE_KEY) == 0
+
+
+@pytest.mark.asyncio
+async def test_printer_suggestions_redis_fail_open(client, status, supply, department, member_token):
+    class _BrokenRedis:
+        @staticmethod
+        async def get(*_args, **_kwargs):
+            raise redis.RedisError("Redis unavailable")
+
+        @staticmethod
+        async def set(*_args, **_kwargs):
+            raise redis.RedisError("Redis unavailable")
+
+        @staticmethod
+        async def delete(*_args, **_kwargs):
+            raise redis.RedisError("Redis unavailable")
+
+    headers = {"Authorization": f"Bearer {member_token}"}
+    original_override = app.dependency_overrides.get(get_redis_client)
+    app.dependency_overrides[get_redis_client] = _BrokenRedis
+    try:
+        created = client.post(
+            "/api/v1/printer/",
+            json=_printer_payload(
+                department.id,
+                supply.id,
+                status.id,
+                name="Fail Open",
+                brand="Epson",
+                model="L3250",
+                connection_type="local",
+            ),
+            headers=headers,
+        )
+        assert created.status_code == HTTPStatus.CREATED
+        printer_id = created.json()["id"]
+
+        suggestions = client.get("/api/v1/printer/suggestions", headers=headers)
+        assert suggestions.status_code == HTTPStatus.OK
+        assert suggestions.json() == {
+            "brands": [{"value": "Epson", "count": 1}],
+            "models": [{"value": "L3250", "brand": "Epson", "count": 1}],
+            "names": [{"value": "Fail Open", "brand": "Epson", "model": "L3250"}],
+        }
+
+        updated = client.put(
+            f"/api/v1/printer/{printer_id}",
+            json={"name": "Fail Open Updated"},
+            headers=headers,
+        )
+        assert updated.status_code == HTTPStatus.OK
+
+        deleted = client.delete(f"/api/v1/printer/{printer_id}", headers=headers)
+        assert deleted.status_code == HTTPStatus.NO_CONTENT
+    finally:
+        if original_override is not None:
+            app.dependency_overrides[get_redis_client] = original_override
+        else:
+            app.dependency_overrides.pop(get_redis_client, None)
+
+
+@pytest.mark.asyncio
+async def test_printer_canonical_normalization_post_and_put(client, status, supply, department, member_token):
+    headers = {"Authorization": f"Bearer {member_token}"}
+
+    free_created = client.post(
+        "/api/v1/printer/",
+        json=_printer_payload(
+            department.id,
+            supply.id,
+            status.id,
+            name="Free Case",
+            brand="Brother",
+            model="DCP-L2540DW",
+            connection_type="local",
+        ),
+        headers=headers,
+    )
+    assert free_created.status_code == HTTPStatus.CREATED
+    assert free_created.json()["brand"] == "Brother"
+    assert free_created.json()["model"] == "DCP-L2540DW"
+
+    collapsed_created = client.post(
+        "/api/v1/printer/",
+        json=_printer_payload(
+            department.id,
+            supply.id,
+            status.id,
+            name="Collapsed Spaces",
+            brand="  Epson   Pro  ",
+            model="  EcoTank   L3250  ",
+            connection_type="local",
+        ),
+        headers=headers,
+    )
+    assert collapsed_created.status_code == HTTPStatus.CREATED
+    assert collapsed_created.json()["brand"] == "Epson Pro"
+    assert collapsed_created.json()["model"] == "EcoTank L3250"
+
+    canonical_base = client.post(
+        "/api/v1/printer/",
+        json=_printer_payload(
+            department.id,
+            supply.id,
+            status.id,
+            name="Epson Base",
+            brand="Epson",
+            model="L3250",
+            connection_type="local",
+        ),
+        headers=headers,
+    )
+    assert canonical_base.status_code == HTTPStatus.CREATED
+
+    reused_post = client.post(
+        "/api/v1/printer/",
+        json=_printer_payload(
+            department.id,
+            supply.id,
+            status.id,
+            name="Epson Lowercase",
+            brand="  epson  ",
+            model="  l3250  ",
+            connection_type="local",
+        ),
+        headers=headers,
+    )
+    assert reused_post.status_code == HTTPStatus.CREATED
+    assert reused_post.json()["brand"] == "Epson"
+    assert reused_post.json()["model"] == "L3250"
+
+    reused_put = client.put(
+        f"/api/v1/printer/{free_created.json()['id']}",
+        json={"brand": "  epson  ", "model": "l3250"},
+        headers=headers,
+    )
+    assert reused_put.status_code == HTTPStatus.OK
+    assert reused_put.json()["brand"] == "Epson"
+    assert reused_put.json()["model"] == "L3250"
+
+    collapsed_put = client.put(
+        f"/api/v1/printer/{free_created.json()['id']}",
+        json={"brand": "  Canon   Brazil  ", "model": "  MegaTank   G3110  "},
+        headers=headers,
+    )
+    assert collapsed_put.status_code == HTTPStatus.OK
+    assert collapsed_put.json()["brand"] == "Canon Brazil"
+    assert collapsed_put.json()["model"] == "MegaTank G3110"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("invalid_value", ["", "   ", "\t\n"])
+@pytest.mark.parametrize("field", ["brand", "model"])
+async def test_printer_blank_brand_or_model_returns_422_on_post_and_put(  # noqa: PLR0917, PLR0913
+    client, status, supply, department, member_token, field, invalid_value
+):
+    headers = {"Authorization": f"Bearer {member_token}"}
+
+    post_payload = _printer_payload(
+        department.id,
+        supply.id,
+        status.id,
+        name="Invalid Text",
+        brand="Epson",
+        model="L3250",
+        connection_type="local",
+    )
+    post_payload[field] = invalid_value
+    post_response = client.post("/api/v1/printer/", json=post_payload, headers=headers)
+    assert post_response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+
+    created = client.post(
+        "/api/v1/printer/",
+        json=_printer_payload(
+            department.id,
+            supply.id,
+            status.id,
+            name="Valid Printer",
+            brand="Epson",
+            model="L3250",
+            connection_type="local",
+        ),
+        headers=headers,
+    )
+    assert created.status_code == HTTPStatus.CREATED
+
+    put_response = client.put(
+        f"/api/v1/printer/{created.json()['id']}",
+        json={field: invalid_value},
+        headers=headers,
+    )
+    assert put_response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+
+
+@pytest.mark.asyncio
+async def test_get_printers_case_insensitive_filters_and_pagination(client, status, supply, department, member_token):
+    headers = {"Authorization": f"Bearer {member_token}"}
+    printers_data = [
+        {
+            "name": "Recepção 01",
+            "brand": "Epson",
+            "model": "L3250",
+            "connection_type": "network",
+            "ip": "10.0.0.15",
+            "host_name": None,
+        },
+        {
+            "name": "Almoxarifado Local",
+            "brand": "Epson",
+            "model": "L4260",
+            "connection_type": "local",
+        },
+        {
+            "name": "Financeiro Compartilhada",
+            "brand": "Brother",
+            "model": "DCP-L2540DW",
+            "connection_type": "shared",
+            "ip": None,
+            "host_name": "PC-FINANCEIRO-09",
+        },
+    ]
+    for item in printers_data:
+        response = client.post(
+            "/api/v1/printer/",
+            json=_printer_payload(department.id, supply.id, status.id, **item),
+            headers=headers,
+        )
+        assert response.status_code == HTTPStatus.CREATED
+
+    by_brand = client.get("/api/v1/printer/?brand=ePsOn", headers=headers)
+    assert by_brand.status_code == HTTPStatus.OK
+    assert by_brand.json()["total"] == EXPECTED_DUAL_COUNT
+    assert by_brand.json()["count"] == EXPECTED_DUAL_COUNT
+    assert {item["name"] for item in by_brand.json()["printers"]} == {"Recepção 01", "Almoxarifado Local"}
+
+    paginated = client.get("/api/v1/printer/?brand=epson&limit=1&offset=0", headers=headers)
+    assert paginated.status_code == HTTPStatus.OK
+    assert paginated.json()["total"] == EXPECTED_DUAL_COUNT
+    assert paginated.json()["count"] == 1
+    assert len(paginated.json()["printers"]) == 1
+
+    paginated_page_2 = client.get("/api/v1/printer/?brand=epson&limit=1&offset=1", headers=headers)
+    assert paginated_page_2.status_code == HTTPStatus.OK
+    assert paginated_page_2.json()["total"] == EXPECTED_DUAL_COUNT
+    assert paginated_page_2.json()["count"] == 1
+    assert paginated_page_2.json()["printers"][0]["id"] != paginated.json()["printers"][0]["id"]
+
+    by_model = client.get("/api/v1/printer/?model=l3250", headers=headers)
+    assert by_model.status_code == HTTPStatus.OK
+    assert by_model.json()["total"] == 1
+    assert by_model.json()["count"] == 1
+    assert by_model.json()["printers"][0]["name"] == "Recepção 01"
+
+    by_ip = client.get("/api/v1/printer/?search=10.0.0.15", headers=headers)
+    assert by_ip.status_code == HTTPStatus.OK
+    assert by_ip.json()["total"] == 1
+    assert by_ip.json()["count"] == 1
+    assert by_ip.json()["printers"][0]["name"] == "Recepção 01"
+
+    by_host_name = client.get("/api/v1/printer/?search=pc-financeiro", headers=headers)
+    assert by_host_name.status_code == HTTPStatus.OK
+    assert by_host_name.json()["total"] == 1
+    assert by_host_name.json()["count"] == 1
+    assert by_host_name.json()["printers"][0]["name"] == "Financeiro Compartilhada"
+
+    by_local_name = client.get("/api/v1/printer/?search=almoxarifado", headers=headers)
+    assert by_local_name.status_code == HTTPStatus.OK
+    assert by_local_name.json()["total"] == 1
+    assert by_local_name.json()["count"] == 1
+    assert by_local_name.json()["printers"][0]["name"] == "Almoxarifado Local"
+
+
+@pytest.mark.asyncio
+async def test_get_printers_filters_escape_like_wildcards(client, status, supply, department, member_token):
+    headers = {"Authorization": f"Bearer {member_token}"}
+    printers_data = [
+        {"name": "100% Toner", "brand": "Brand_A", "model": "M_1"},
+        {"name": "1000 Toner", "brand": "BrandXA", "model": "MX1"},
+        {"name": "Regular", "brand": "Other", "model": "Z9"},
+    ]
+    for item in printers_data:
+        response = client.post(
+            "/api/v1/printer/",
+            json=_printer_payload(department.id, supply.id, status.id, connection_type="local", **item),
+            headers=headers,
+        )
+        assert response.status_code == HTTPStatus.CREATED
+
+    percent_search = client.get("/api/v1/printer/", params={"search": "%"}, headers=headers)
+    assert percent_search.status_code == HTTPStatus.OK
+    assert percent_search.json()["total"] == 1
+    assert percent_search.json()["count"] == 1
+    assert percent_search.json()["printers"][0]["name"] == "100% Toner"
+
+    underscore_brand = client.get("/api/v1/printer/", params={"brand": "Brand_A"}, headers=headers)
+    assert underscore_brand.status_code == HTTPStatus.OK
+    assert underscore_brand.json()["total"] == 1
+    assert underscore_brand.json()["count"] == 1
+    assert underscore_brand.json()["printers"][0]["brand"] == "Brand_A"
+
+    underscore_model = client.get("/api/v1/printer/", params={"model": "M_1"}, headers=headers)
+    assert underscore_model.status_code == HTTPStatus.OK
+    assert underscore_model.json()["total"] == 1
+    assert underscore_model.json()["count"] == 1
+    assert underscore_model.json()["printers"][0]["model"] == "M_1"
+
+    underscore_search = client.get("/api/v1/printer/", params={"search": "Brand_A"}, headers=headers)
+    assert underscore_search.status_code == HTTPStatus.OK
+    assert underscore_search.json()["total"] == 1
+    assert underscore_search.json()["count"] == 1
+    assert underscore_search.json()["printers"][0]["brand"] == "Brand_A"

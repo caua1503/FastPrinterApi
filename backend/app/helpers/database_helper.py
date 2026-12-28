@@ -17,7 +17,9 @@ pool = redis.ConnectionPool(
     port=config.REDIS_PORT,
     db=config.REDIS_DB,
     max_connections=10,
-    retry_on_timeout=True,
+    retry_on_timeout=False,
+    socket_connect_timeout=1.0,
+    socket_timeout=1.0,
     socket_keepalive=True,
     socket_keepalive_options={},
 )

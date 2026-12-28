@@ -12,7 +12,7 @@ from app.schemas.maintenance_schema import (
     MaintenanceBatchUpdateSchema,
     PrinterMaintenanceForecastSchema,
 )
-from app.schemas.printer_schema import FullPrinterPublicSchema, FullPrinterSchemaDB
+from app.schemas.printer_schema import FullPrinterPublicSchema, FullPrinterSchemaDB, PrinterSuggestionsSchema
 from app.schemas.status_schema import StatusListResponse, StatusSchemaDB
 from app.schemas.supply_schema import SupplyListResponse, SupplySchemaDB, SupplyTypeListResponse, SupplyTypeSchemaDB
 
@@ -23,6 +23,7 @@ def test_routes_response_model_configured():
         if hasattr(route, "endpoint") and hasattr(route, "response_model"):
             route_map[(route.path, tuple(route.methods))] = route.response_model
 
+    assert route_map.get(("/api/v1/printer/suggestions", ("GET",))) == PrinterSuggestionsSchema
     assert route_map.get(("/api/v1/printer/{id}", ("GET",))) == FullPrinterPublicSchema
     assert route_map.get(("/api/v1/printer/{id}", ("PUT",))) == FullPrinterSchemaDB
 

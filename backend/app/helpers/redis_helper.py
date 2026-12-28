@@ -58,8 +58,8 @@ async def redis_set_value(key: str, value: Any, redis_client: Optional[redis.Red
 
         await redis_client.set(key, json.dumps(value), **kwargs)
         return True
-    except Exception:
-        raise HTTPException(status_code=HTTPStatus.INTERNAL_SERVER_ERROR, detail="Error connecting to Redis")
+    except Exception as exc:
+        raise HTTPException(status_code=HTTPStatus.INTERNAL_SERVER_ERROR, detail="Error connecting to Redis") from exc
 
 
 async def redis_delete_value(key: str, redis_client: Optional[redis.Redis] = None):
@@ -70,8 +70,8 @@ async def redis_delete_value(key: str, redis_client: Optional[redis.Redis] = Non
         await redis_client.delete(key)
 
         return True
-    except Exception:
-        raise HTTPException(status_code=HTTPStatus.INTERNAL_SERVER_ERROR, detail="Error connecting to Redis")
+    except Exception as exc:
+        raise HTTPException(status_code=HTTPStatus.INTERNAL_SERVER_ERROR, detail="Error connecting to Redis") from exc
 
 
 async def redis_get_value(key: str, redis_client: Optional[redis.Redis] = None):
