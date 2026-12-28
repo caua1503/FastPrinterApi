@@ -61,6 +61,9 @@ services:
 
   fastprinterapi_scheduler:
     image: fastprinterapi:prod
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
     entrypoint: []
     command: ["uv", "run", "--no-dev", "python", "-m", "app.scheduler_main"]
     environment: *app-env
