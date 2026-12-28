@@ -115,10 +115,9 @@ def main() -> None:
         return
 
     run_env = {**os.environ, "INIT_DB_LANG": "pt"} if args.pt else None
-    up_cmd = [*compose_cmd, "up", "-d"]
     if not args.no_build:
-        up_cmd.append("--build")
-    run(up_cmd, env=run_env)
+        run([*compose_cmd, "build", "--no-cache"], env=run_env)
+    run([*compose_cmd, "up", "-d"], env=run_env)
 
 
 if __name__ == "__main__":
