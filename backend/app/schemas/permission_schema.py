@@ -1,6 +1,6 @@
 from typing import List, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class PermissionBaseSchema(BaseModel):
@@ -31,10 +31,12 @@ class PermissionApiKeySchema(PermissionBaseSchema):
 
 
 class PermissionUserSchemaDB(PermissionUserSchema):
+    model_config = ConfigDict(from_attributes=True)
     id: int
 
 
 class PermissionApiKeySchemaDB(PermissionApiKeySchema):
+    model_config = ConfigDict(from_attributes=True)
     id: int
 
 

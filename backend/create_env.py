@@ -1,11 +1,11 @@
 import argparse
-import random
+import secrets
 import string
 
 
 def generate_random_code(length: int = 8) -> str:
     characters = string.ascii_letters + string.digits
-    code = "".join(random.choice(characters) for _ in range(length))
+    code = "".join(secrets.choice(characters) for _ in range(length))
     return code
 
 

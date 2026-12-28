@@ -61,10 +61,6 @@ async def create_history_recharge(history: RefillHistorySchema, session: AsyncSe
 
 async def get_history_recharge(session: AsyncSession, filters: FilterPrinterHistory):
     query = select(RefillHistory)
-    total = await session.scalar(select(func.count()).select_from(query.subquery()))
-
-    if not total:
-        return ListRefillHistorySchema(total=0, count=0, historys=[])
 
     if filters.printer_id:
         query = query.filter(RefillHistory.printer_id == filters.printer_id)
@@ -74,6 +70,10 @@ async def get_history_recharge(session: AsyncSession, filters: FilterPrinterHist
 
     if filters.time_end:
         query = query.filter(RefillHistory.date <= filters.time_end)
+
+    total = await session.scalar(select(func.count()).select_from(query.subquery()))
+    if not total:
+        return ListRefillHistorySchema(total=0, count=0, historys=[])
 
     if filters.order_by:
         query = query.order_by(
@@ -87,6 +87,8 @@ async def get_history_recharge(session: AsyncSession, filters: FilterPrinterHist
 
 async def get_history_recharge_id(id: int, session: AsyncSession):
     history = await session.scalar(select(RefillHistory).where(RefillHistory.id == id))
+    if not history:
+        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="History not found")
     return history
 
 
@@ -138,10 +140,6 @@ async def create_history_maintenance(history: MaintenanceHistorySchema, session:
 
 async def get_history_maintenance(session: AsyncSession, filters: FilterPrinterHistory):
     query = select(MaintenanceHistory)
-    total = await session.scalar(select(func.count()).select_from(query.subquery()))
-
-    if not total:
-        return ListMaintenanceHistorySchema(total=0, count=0, historys=[])
 
     if filters.printer_id:
         query = query.filter(MaintenanceHistory.printer_id == filters.printer_id)
@@ -151,6 +149,10 @@ async def get_history_maintenance(session: AsyncSession, filters: FilterPrinterH
 
     if filters.time_end:
         query = query.filter(MaintenanceHistory.date <= filters.time_end)
+
+    total = await session.scalar(select(func.count()).select_from(query.subquery()))
+    if not total:
+        return ListMaintenanceHistorySchema(total=0, count=0, historys=[])
 
     if filters.order_by:
         query = query.order_by(
@@ -164,7 +166,8 @@ async def get_history_maintenance(session: AsyncSession, filters: FilterPrinterH
 
 async def get_history_maintenance_id(id: int, session: AsyncSession):
     history = await session.scalar(select(MaintenanceHistory).where(MaintenanceHistory.id == id))
-
+    if not history:
+        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="History not found")
     return history
 
 
@@ -216,10 +219,6 @@ async def create_history_trash(history: PrinterTrashHistorySchema, session: Asyn
 
 async def get_history_trash(session: AsyncSession, filters: FilterPrinterHistory):
     query = select(PrinterTrashHistory)
-    total = await session.scalar(select(func.count()).select_from(query.subquery()))
-
-    if not total:
-        return ListPrinterTrashHistorySchema(total=0, count=0, historys=[])
 
     if filters.printer_id:
         query = query.filter(PrinterTrashHistory.printer_id == filters.printer_id)
@@ -229,6 +228,10 @@ async def get_history_trash(session: AsyncSession, filters: FilterPrinterHistory
 
     if filters.time_end:
         query = query.filter(PrinterTrashHistory.date <= filters.time_end)
+
+    total = await session.scalar(select(func.count()).select_from(query.subquery()))
+    if not total:
+        return ListPrinterTrashHistorySchema(total=0, count=0, historys=[])
 
     if filters.order_by:
         query = query.order_by(
@@ -293,10 +296,6 @@ async def create_history_alert(history: AlertHistorySchema, session: AsyncSessio
 
 async def get_history_alerts(session: AsyncSession, filters: FilterPrinterHistory):
     query = select(AlertHistory)
-    total = await session.scalar(select(func.count()).select_from(query.subquery()))
-
-    if not total:
-        return ListAlertHistorySchema(total=0, count=0, historys=[])
 
     if filters.printer_id:
         query = query.filter(AlertHistory.printer_id == filters.printer_id)
@@ -306,6 +305,10 @@ async def get_history_alerts(session: AsyncSession, filters: FilterPrinterHistor
 
     if filters.time_end:
         query = query.filter(AlertHistory.date <= filters.time_end)
+
+    total = await session.scalar(select(func.count()).select_from(query.subquery()))
+    if not total:
+        return ListAlertHistorySchema(total=0, count=0, historys=[])
 
     if filters.order_by:
         query = query.order_by(
@@ -362,10 +365,6 @@ async def create_history_status(history: StatusHistorySchema, session: AsyncSess
 
 async def get_history_status(session: AsyncSession, filters: FilterPrinterHistory):
     query = select(StatusHistory)
-    total = await session.scalar(select(func.count()).select_from(query.subquery()))
-
-    if not total:
-        return ListStatusHistorySchema(total=0, count=0, historys=[])
 
     if filters.printer_id:
         query = query.filter(StatusHistory.printer_id == filters.printer_id)
@@ -375,6 +374,10 @@ async def get_history_status(session: AsyncSession, filters: FilterPrinterHistor
 
     if filters.time_end:
         query = query.filter(StatusHistory.date <= filters.time_end)
+
+    total = await session.scalar(select(func.count()).select_from(query.subquery()))
+    if not total:
+        return ListStatusHistorySchema(total=0, count=0, historys=[])
 
     if filters.order_by:
         query = query.order_by(
@@ -387,6 +390,8 @@ async def get_history_status(session: AsyncSession, filters: FilterPrinterHistor
 
 async def get_history_status_id(id: int, session: AsyncSession):
     history = await session.scalar(select(StatusHistory).where(StatusHistory.id == id))
+    if not history:
+        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="History not found")
     return history
 
 

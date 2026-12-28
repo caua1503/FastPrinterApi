@@ -41,9 +41,10 @@ async def test_get_status(client, status: Status, member_token):
 
 
 @pytest.mark.asyncio
-async def test_get_status_not_found(client, member_token):
+async def test_get_status_empty(client, member_token):
     response = client.get("/api/v1/status/", headers={"Authorization": f"Bearer {member_token}"})
-    assert response.status_code == HTTPStatus.NOT_FOUND
+    assert response.status_code == HTTPStatus.OK
+    assert response.json() == {"status": []}
 
 
 @pytest.mark.asyncio

@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth import has_access
 from app.helpers.database_helper import get_session
 from app.schemas.token_schema import OAuth2PasswordAndRefreshRequestForm, RefreshTokenSchema, TokenSchema
+from app.schemas.user_schema import UsersRoleSchema
 from app.services.auth_service import get_token_jwt, logout, refresh_token
 
 auth_router = APIRouter()
@@ -32,6 +33,6 @@ async def api_refresh_token(
 async def api_logout(
     refresh_token_str: Annotated[str, Body(..., embed=True)],
     session: Annotated[AsyncSession, Depends(get_session)],
-    current_user=has_access(usage_api_key=False),
+    current_user=has_access(UsersRoleSchema.guest, usage_api_key=False),
 ):
     return await logout(current_user.id, session, refresh_token_str)

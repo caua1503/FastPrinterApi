@@ -1,3 +1,4 @@
+from http import HTTPStatus
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
@@ -28,7 +29,9 @@ async def api_get_departments(
     return {"departments": departments}
 
 
-@department_router.post("/", summary="Create a department", response_model=DepartmentSchemaDB)
+@department_router.post(
+    "/", summary="Create a department", status_code=HTTPStatus.CREATED, response_model=DepartmentSchemaDB
+)
 async def api_create_department(
     department: DepartmentSchema, session: Annotated[AsyncSession, Depends(get_session)], current_user=has_access()
 ):

@@ -49,7 +49,7 @@ async def create_permission_user(permission: PermissionUserSchema, session: Asyn
     result = await session.scalar(select(PermissionUser).where(PermissionUser.code == permission.code))
 
     if result:
-        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Permission already exists")
+        raise HTTPException(status_code=HTTPStatus.CONFLICT, detail="Permission already exists")
 
     db_permission = PermissionUser(
         name=permission.name,
@@ -68,7 +68,7 @@ async def create_permission_api_key(permission: PermissionApiKeySchema, session:
     result = await session.scalar(select(PermissionApiKey).where(PermissionApiKey.code == permission.code))
 
     if result:
-        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Permission already exists")
+        raise HTTPException(status_code=HTTPStatus.CONFLICT, detail="Permission already exists")
 
     db_permission = PermissionApiKey(
         name=permission.name,
@@ -89,8 +89,8 @@ async def update_permission_user(permission_id: int, permission: PermissionUserU
     if not result:
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Permission not found")
 
-    result.name = permission.name if permission.name else result.name
-    result.description = permission.description if permission.description else result.description
+    result.name = permission.name if permission.name is not None else result.name
+    result.description = permission.description if permission.description is not None else result.description
 
     await session.commit()
     await session.refresh(result)
@@ -108,8 +108,8 @@ async def update_permission_api_key(
     if not result:
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Permission not found")
 
-    result.name = permission.name if permission.name else result.name
-    result.description = permission.description if permission.description else result.description
+    result.name = permission.name if permission.name is not None else result.name
+    result.description = permission.description if permission.description is not None else result.description
 
     await session.commit()
     await session.refresh(result)

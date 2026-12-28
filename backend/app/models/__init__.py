@@ -1,9 +1,11 @@
 # Import all models to make them available when importing from models package
+from .auth_model import RefreshToken
 from .base_model import table_registry
 from .department_model import Department
 from .history_model import (
     AlertHistory,
     MaintenanceHistory,
+    MaintenanceInfoHistory,
     PrinterTrashHistory,
     RefillHistory,
     StatusHistory,
@@ -34,10 +36,13 @@ __all__ = [
     # Supply models
     "SupplyType",
     "Supply",
+    # Auth models
+    "RefreshToken",
     # History models
     "PrinterTrashHistory",
     "StatusHistory",
     "MaintenanceHistory",
+    "MaintenanceInfoHistory",
     "RefillHistory",
     "AlertHistory",
     # User models

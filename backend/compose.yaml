@@ -3,6 +3,13 @@ x-app-env: &app-env
   REDIS_HOST: fastprinterapi_redis
   REDIS_PORT: 6379
   REDIS_DB: 0
+  SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in environment or .env}
+  JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+  ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
+  REFRESH_TOKEN_EXPIRE_DAYS: ${REFRESH_TOKEN_EXPIRE_DAYS:-7}
+  PRINTER_MAINTENANCE_BATCH_SIZE: ${PRINTER_MAINTENANCE_BATCH_SIZE:-100}
+  TIMEZONE: ${TIMEZONE:-America/Sao_Paulo}
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000,http://127.0.0.1:3001}
 
 services:
   fastprinterapi_database:
@@ -62,6 +69,9 @@ services:
 
   fastprinterapi_scheduler:
     image: fastprinterapi
+    build:
+      context: .
+      dockerfile: Dockerfile
     entrypoint: []
     command: ["uv", "run", "--no-dev", "python", "-m", "app.scheduler_main"]
     environment: *app-env

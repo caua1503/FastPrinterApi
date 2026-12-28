@@ -38,7 +38,7 @@ class UserApiKey:
     __tablename__ = "user_api_key"
     id: Mapped[int] = mapped_column(init=False, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
-    api_key: Mapped[str]
+    api_key: Mapped[str] = mapped_column(unique=True)
 
     user: Mapped["User"] = relationship(back_populates="api_keys", init=False)
     permissions: Mapped[List["ApiKeyPermission"]] = relationship(

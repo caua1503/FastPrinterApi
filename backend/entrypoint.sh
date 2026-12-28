@@ -22,6 +22,7 @@ check_error "Main database migrations failed"
 # Initialize database
 log "Initializing database..."
 uv run --no-dev init_db.py  #use -p para inicializar em portugues
+check_error "Database initialization failed"
 
 # Start FastAPI server
 log "Starting FastAPI server..."

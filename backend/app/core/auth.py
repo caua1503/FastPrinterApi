@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_config
 from app.helpers.database_helper import get_session
 from app.models.user_model import (
+    ApiKeyPermission,
     PermissionApiKey,
     PermissionUser,
     User,
@@ -18,6 +19,12 @@ from app.models.user_model import (
     UserPermission,
     UsersRoleSchema,
 )
+
+ROLE_HIERARCHY = {
+    UsersRoleSchema.guest: 0,
+    UsersRoleSchema.member: 1,
+    UsersRoleSchema.admin: 2,
+}
 
 config = get_config()  # pyright: ignore
 
@@ -51,11 +58,12 @@ async def _user_from_bearer(token: str, session: AsyncSession) -> User | None:
         )
 
 
-async def _user_from_api_key(api_key: str, session: AsyncSession) -> User | None:
+async def _user_from_api_key(api_key: str, session: AsyncSession) -> tuple[User, UserApiKey] | None:
     try:
-        stmt = select(User).join(User.api_keys).where(UserApiKey.api_key == api_key)
+        stmt = select(User, UserApiKey).join(User.api_keys).where(UserApiKey.api_key == api_key)
         result = await session.execute(stmt)
-        return result.scalar_one_or_none()
+        row = result.one_or_none()
+        return (row[0], row[1]) if row else None
     except OperationalError:
         raise HTTPException(
             status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
@@ -103,12 +111,14 @@ def has_access(
                 detail="API Key authentication not allowed for this route",
             )
 
+        auth_api_key: Optional[UserApiKey] = None
         if token:
             auth_type = "bearer"
             user = await _user_from_bearer(token, session)
         elif api_key:
             auth_type = "apikey"
-            user = await _user_from_api_key(api_key, session)
+            api_key_result = await _user_from_api_key(api_key, session)
+            user, auth_api_key = api_key_result if api_key_result else (None, None)
         else:
             raise error_auth
 
@@ -123,7 +133,7 @@ def has_access(
         if user.role == UsersRoleSchema.admin:
             return user
 
-        if user.role != role:
+        if ROLE_HIERARCHY.get(user.role, -1) < ROLE_HIERARCHY.get(role, len(ROLE_HIERARCHY)):
             raise error_forbidden
 
         if auth_type == "bearer" and required_user_code:
@@ -134,7 +144,11 @@ def has_access(
                 raise error_forbidden
 
         if auth_type == "apikey" and required_api_scope:
-            stmt = select(PermissionApiKey.code).join(UserApiKey).where(UserApiKey.user_id == user.id)
+            stmt = (
+                select(PermissionApiKey.code)
+                .join(ApiKeyPermission, ApiKeyPermission.permission_id == PermissionApiKey.id)
+                .where(ApiKeyPermission.api_key_id == auth_api_key.id)  # type: ignore[union-attr]
+            )
             permissions_result = await session.execute(stmt)
             api_permissions = {code for (code,) in permissions_result}
             if required_api_scope not in api_permissions:

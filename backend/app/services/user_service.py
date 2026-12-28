@@ -23,6 +23,10 @@ from app.schemas.user_schema import (
 )
 
 
+async def get_users(session: AsyncSession):
+    return (await session.scalars(select(User))).all()
+
+
 async def create_user(session: AsyncSession, user: UserCreateSchema | UserCreateAdminSchema):
     existing_user = await session.scalar(select(User).where(User.login == user.login))
 
@@ -80,7 +84,7 @@ async def update_user_password(session: AsyncSession, id: int, user_password: Us
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="User not found")
 
     if not verify_password(user_password.current_password, existing_user.password_hash):
-        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Current password is incorrect ")
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="Current password is incorrect")
 
     existing_user.password_hash = get_password_hash(user_password.new_password)
 
@@ -97,7 +101,7 @@ async def update_user_password_admin(
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="User not found")
 
     if not verify_password(user_password.admin_password, admin_user.password_hash):
-        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Admin password is incorrect ")
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="Admin password is incorrect")
 
     existing_user.password_hash = get_password_hash(user_password.new_password)
 
@@ -122,10 +126,6 @@ async def create_api_key(session: AsyncSession, id: int):
 
 async def get_api_key_from_user_id(session: AsyncSession, id: int):
     user_api_key = (await session.scalars(select(UserApiKey).where(UserApiKey.user_id == id))).all()
-
-    if not user_api_key:
-        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="API key não encontrada")
-
     return [UserApiKeySchema(api_key=api_key.api_key) for api_key in user_api_key]
 
 
@@ -141,9 +141,12 @@ async def delete_user(session: AsyncSession, id: int):
 async def update_first_access(session: AsyncSession, id: int):
     user = await session.scalar(select(User).options(selectinload(User.configuration)).where(User.id == id))
 
-    if user.configuration.first_access:
-        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="User already has first registered access")
+    if not user or not user.configuration:
+        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="User configuration not found")
 
-    user.configuration.first_access = True
+    if not user.configuration.first_access:
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="User already completed first access")
+
+    user.configuration.first_access = False
     await session.commit()
     await session.refresh(user.configuration)

@@ -2,6 +2,7 @@ from http import HTTPStatus
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -15,12 +16,16 @@ async def create_department(session: AsyncSession, department: DepartmentSchema)
     existing_department = await session.scalar(select(Department).where(Department.name == department.name))
 
     if existing_department:
-        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="Department already exists")
+        raise HTTPException(status_code=HTTPStatus.CONFLICT, detail="Department already exists")
 
     department_db = Department(name=department.name, description=department.description)
 
     session.add(department_db)
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        raise HTTPException(status_code=HTTPStatus.CONFLICT, detail="Department already exists")
     await session.refresh(department_db)
 
     return department_db
@@ -32,8 +37,6 @@ async def get_departments(session: AsyncSession, filters: FilterBase):
             select(Department).options(selectinload(Department.printers)).limit(filters.limit).offset(filters.offset)
         )
     ).all()
-    if not departments:
-        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Department not found")
     return departments
 
 
@@ -53,26 +56,30 @@ async def update_department(session: AsyncSession, id: int, department: Departme
     if not existing_department:
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Department not found")
 
+    if department.name != existing_department.name:
+        duplicate = await session.scalar(select(Department).where(Department.name == department.name))
+        if duplicate:
+            raise HTTPException(status_code=HTTPStatus.CONFLICT, detail="Department already exists")
+
     existing_department.name = department.name
     existing_department.description = department.description
 
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        raise HTTPException(status_code=HTTPStatus.CONFLICT, detail="Department already exists")
     await session.refresh(existing_department)
     return existing_department
 
 
 async def delete_department(session: AsyncSession, id: int):
-    department = await session.scalar(
-        select(Department).options(selectinload(Department.printers)).where(Department.id == id)
-    )
-    printers = await session.scalars(select(Printer).where(Printer.department_id == id))
-
+    department = await session.scalar(select(Department).where(Department.id == id))
     if not department:
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Department not found")
 
-    if printers:
-        query = select(Printer).where(Printer.department_id == id)
-        total = await session.scalar(select(func.count()).select_from(query.subquery()))
+    total = await session.scalar(select(func.count(Printer.id)).where(Printer.department_id == id))
+    if total:
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=f"Department has printers ({total})")
 
     await session.delete(department)

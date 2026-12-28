@@ -53,7 +53,7 @@ class RefillHistory:
     printer_id: Mapped[int] = mapped_column(ForeignKey("printer.id"))
     date: Mapped[date]
     event_type: Mapped[str]  # Refill, Supply Change
-    supply_id: Mapped[int]
+    supply_id: Mapped[int] = mapped_column(ForeignKey("supply.id"))
     description: Mapped[Optional[str]]
 
 

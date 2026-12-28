@@ -52,10 +52,6 @@ async def create_printer(session: AsyncSession, printer: FullPrinterSchema):
 
 async def get_printers(session: AsyncSession, filters: FilterPrinterDefault):
     query = select(Printer)
-    total = await session.scalar(select(func.count()).select_from(query.subquery()))
-
-    if not total:
-        return ListFullPrinterPublicSchema(total=0, count=0, printers=[])
 
     if filters.status_id:
         query = query.filter(Printer.status_id == filters.status_id)
@@ -63,6 +59,10 @@ async def get_printers(session: AsyncSession, filters: FilterPrinterDefault):
         query = query.filter(Printer.supply_id == filters.supply_id)
     if filters.department_id:
         query = query.filter(Printer.department_id == filters.department_id)
+
+    total = await session.scalar(select(func.count()).select_from(query.subquery()))
+    if not total:
+        return ListFullPrinterPublicSchema(total=0, count=0, printers=[])
 
     if filters.order_by_field:
         order_by_mapping = {
@@ -188,7 +188,9 @@ async def update_printer(session: AsyncSession, id: int, printer: FullPrinterUpd
     existing_printer.ip = printer.ip if printer.ip else existing_printer.ip
     existing_printer.brand = printer.brand if printer.brand else existing_printer.brand
     existing_printer.department_id = printer.department_id if printer.department_id else existing_printer.department_id
-    existing_printer.description = printer.description if printer.description else existing_printer.description
+    existing_printer.description = (
+        printer.description if printer.description is not None else existing_printer.description
+    )
     existing_printer.forecast = printer.forecast if printer.forecast else existing_printer.forecast
     existing_printer.last_refill = printer.last_refill if printer.last_refill else existing_printer.last_refill
     existing_printer.last_maintenance = (

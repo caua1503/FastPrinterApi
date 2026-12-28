@@ -174,7 +174,7 @@ async def test_department_response_models(client, department: Department, member
         json={"name": "New Dept", "description": "Dept Desc"},
         headers={"Authorization": f"Bearer {member_token}"},
     )
-    assert res_post.status_code == HTTPStatus.OK
+    assert res_post.status_code == HTTPStatus.CREATED
     parsed_post = DepartmentSchemaDB.model_validate(res_post.json())
     assert parsed_post.name == "New Dept"
 

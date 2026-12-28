@@ -34,9 +34,6 @@ async def create_supply(supply: SupplySchema, session: AsyncSession):
 async def get_supply(session: AsyncSession, filters: FilterBase):
     supplys = (await session.scalars(select(Supply).limit(filters.limit).offset(filters.offset))).all()
 
-    if not supplys:
-        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="supply not found")
-
     return [
         SupplySchemaDB(
             id=supply.id,
@@ -111,9 +108,6 @@ async def delete_supply(id: int, session: AsyncSession):
 
 async def get_supply_type(session: AsyncSession, filters: FilterBase):
     supply_types = (await session.scalars(select(SupplyType).limit(filters.limit).offset(filters.offset))).all()
-
-    if not supply_types:
-        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="supply type not found")
 
     return [
         SupplyTypeSchemaDB(

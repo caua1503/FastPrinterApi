@@ -1,5 +1,5 @@
 from http import HTTPStatus
-from typing import Annotated, Optional
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -113,7 +113,7 @@ async def api_update_history_recharge(
     "/recharge/{id}",
     summary="Get a history of recharge by id",
     status_code=HTTPStatus.OK,
-    response_model=Optional[RefillHistorySchemaDB],
+    response_model=RefillHistorySchemaDB,
 )
 async def api_get_history_recharge_id(
     id: int, session: Annotated[AsyncSession, Depends(get_session)], current_user=has_access()
@@ -378,7 +378,10 @@ async def api_get_history_status_id(
     response_model=StatusHistorySchemaDB,
 )
 async def api_update_history_status(
-    id: int, history: StatusHistorySchema, session: Annotated[AsyncSession, Depends(get_session)]
+    id: int,
+    history: StatusHistorySchema,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    current_user=has_access(),
 ):
     """
     Update a history of status by id
@@ -387,7 +390,11 @@ async def api_update_history_status(
 
 
 @history_router.delete("/status/{id}", summary="Delete a history of status by id", status_code=HTTPStatus.NO_CONTENT)
-async def api_delete_history_status(id: int, session: Annotated[AsyncSession, Depends(get_session)]):
+async def api_delete_history_status(
+    id: int,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    current_user=has_access(),
+):
     """
     Delete a history of status by id
     """

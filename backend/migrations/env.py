@@ -13,7 +13,6 @@ from app.models import table_registry
 # access to the values within the .ini file in use.
 config = context.config
 config.set_main_option("sqlalchemy.url", get_config().DATABASE_URL)
-print("DATABASE_URL:", get_config().DATABASE_URL)
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.

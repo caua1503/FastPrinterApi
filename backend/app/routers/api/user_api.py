@@ -22,6 +22,7 @@ from app.services.user_service import (
     create_user,
     delete_user,
     get_api_key_from_user_id,
+    get_users,
     update_first_access,
     update_user,
     update_user_password,
@@ -41,9 +42,19 @@ async def api_create_user(session: Annotated[AsyncSession, Depends(get_session)]
     )
 
 
+@user_router.get(
+    "/me", summary="Get authenticated user profile", response_model=UserPublicSchema, status_code=HTTPStatus.OK
+)
+async def api_get_me(
+    current_user=has_access(UsersRoleSchema.guest, usage_api_key=False),
+):
+    return current_user
+
+
 @user_router.delete("/", summary="Delete a user", status_code=HTTPStatus.NO_CONTENT)
 async def api_delete_user(
-    session: Annotated[AsyncSession, Depends(get_session)], current_user=has_access(usage_api_key=False)
+    session: Annotated[AsyncSession, Depends(get_session)],
+    current_user=has_access(UsersRoleSchema.guest, usage_api_key=False),
 ):
     await delete_user(session, current_user.id)
 
@@ -52,7 +63,7 @@ async def api_delete_user(
 async def api_update_user(
     session: Annotated[AsyncSession, Depends(get_session)],
     user: UserUpdateSchema,
-    current_user=has_access(usage_api_key=False),
+    current_user=has_access(UsersRoleSchema.guest, usage_api_key=False),
 ):
     return await update_user(session, current_user.id, user)
 
@@ -61,7 +72,7 @@ async def api_update_user(
 async def api_update_user_password(
     session: Annotated[AsyncSession, Depends(get_session)],
     password: UserNewPasswordSchema,
-    current_user=has_access(usage_api_key=False),
+    current_user=has_access(UsersRoleSchema.guest, usage_api_key=False),
 ):
     return await update_user_password(session, current_user.id, password)
 
@@ -80,16 +91,28 @@ async def api_get_api_key_from_user_id(
     "/new-api-key", summary="Create a new api key", response_model=UserApiKeySchema, status_code=HTTPStatus.CREATED
 )
 async def api_get_api_key(
-    session: Annotated[AsyncSession, Depends(get_session)], current_user=has_access(usage_api_key=False)
+    session: Annotated[AsyncSession, Depends(get_session)],
+    current_user=has_access(UsersRoleSchema.member, usage_api_key=False),
 ):
     return await create_api_key(session, current_user.id)
 
 
 @user_router.post("/first-access", summary="Update first access", status_code=HTTPStatus.ACCEPTED)
 async def api_update_first_access(
-    session: Annotated[AsyncSession, Depends(get_session)], current_user=has_access(usage_api_key=False)
+    session: Annotated[AsyncSession, Depends(get_session)],
+    current_user=has_access(UsersRoleSchema.guest, usage_api_key=False),
 ):
     return await update_first_access(session, current_user.id)
+
+
+@user_router.get(
+    "/admin", summary="List all users (admin)", response_model=List[UserPublicSchema], status_code=HTTPStatus.OK
+)
+async def api_get_users_admin(
+    session: Annotated[AsyncSession, Depends(get_session)],
+    current_user=has_access(UsersRoleSchema.admin, usage_api_key=False),
+):
+    return await get_users(session)
 
 
 @user_router.post(
@@ -134,4 +157,4 @@ async def api_update_user_password_admin(
     id: int,
     current_user=has_access(UsersRoleSchema.admin, usage_api_key=False),
 ):
-    return await update_user_password_admin(session, id, password)
+    return await update_user_password_admin(session, current_user, id, password)

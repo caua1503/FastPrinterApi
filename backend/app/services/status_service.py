@@ -20,8 +20,6 @@ async def create_status(status: StatusSchema, session: AsyncSession):
 
 async def get_status(session: AsyncSession, filters: FilterBase):
     status = (await session.scalars(select(Status).limit(filters.limit).offset(filters.offset))).all()
-    if not status:
-        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Status not found")
     return [StatusSchemaDB(id=s.id, status=s.status, description=s.description or "") for s in status]
 
 
