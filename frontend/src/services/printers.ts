@@ -36,10 +36,36 @@ export async function listPrinters(
   return data.printers;
 }
 
+function normalizeOptionalText(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  return value.trim() || null;
+}
+
+function normalizeCreatePayload(payload: PrinterCreatePayload): PrinterCreatePayload {
+  return {
+    ...payload,
+    ip: payload.connection_type === "local" ? null : normalizeOptionalText(payload.ip),
+    host_name: normalizeOptionalText(payload.host_name),
+  };
+}
+
+function normalizeUpdatePayload(payload: PrinterUpdatePayload): PrinterUpdatePayload {
+  const normalized: PrinterUpdatePayload = { ...payload };
+  if (payload.connection_type === "local") {
+    normalized.ip = null;
+  } else if ("ip" in payload) {
+    normalized.ip = normalizeOptionalText(payload.ip);
+  }
+  if ("host_name" in payload) {
+    normalized.host_name = normalizeOptionalText(payload.host_name);
+  }
+  return normalized;
+}
+
 export function createPrinter(payload: PrinterCreatePayload): Promise<PrinterMutationResponse> {
   return apiRequest<PrinterMutationResponse>("/api/v1/printer/", {
     method: "POST",
-    body: payload,
+    body: normalizeCreatePayload(payload),
   });
 }
 
@@ -49,7 +75,7 @@ export function updatePrinter(
 ): Promise<PrinterMutationResponse> {
   return apiRequest<PrinterMutationResponse>(`/api/v1/printer/${id}`, {
     method: "PUT",
-    body: payload,
+    body: normalizeUpdatePayload(payload),
   });
 }
 

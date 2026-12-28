@@ -152,6 +152,8 @@ export interface SupplyListResponse {
   supplys: Supply[];
 }
 
+export type PrinterConnectionType = "network" | "shared" | "local";
+
 export interface PrinterRef {
   id: number;
   name: string;
@@ -165,7 +167,9 @@ export interface PrinterApi {
   name: string;
   brand: string;
   model: string;
-  ip: string;
+  connection_type: PrinterConnectionType;
+  ip: string | null;
+  host_name: string | null;
   description: string | null;
   forecast: string | null;
   last_refill: string | null;
@@ -183,7 +187,9 @@ export interface PrinterCreatePayload {
   name: string;
   brand: string;
   model: string;
-  ip: string;
+  connection_type: PrinterConnectionType;
+  ip: string | null;
+  host_name: string | null;
   department_id: number;
   supply_id: number;
   status_id: number;
@@ -200,7 +206,9 @@ export interface PrinterMutationResponse {
   name: string;
   brand: string;
   model: string;
-  ip: string;
+  connection_type: PrinterConnectionType;
+  ip: string | null;
+  host_name: string | null;
   description: string | null;
   forecast: string | null;
   last_refill: string | null;

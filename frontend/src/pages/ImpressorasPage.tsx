@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { Network, Pencil, Plus, RefreshCw, Search, Share2, Trash2, Usb, X } from "lucide-react";
 import { isPreviewMode } from "../config/env";
 import { useAuth } from "../context/AuthContext";
 import { useRouter } from "../context/RouterContext";
@@ -20,13 +20,14 @@ import { listSupplies } from "../services/supplies";
 import type {
   Department,
   PrinterApi,
+  PrinterConnectionType,
   PrinterCreatePayload,
   PrinterMaintenanceInfoItem,
   PrinterMutationResponse,
   StatusItem,
   Supply,
 } from "../types";
-import { CopyableIp } from "../components/ui/CopyableText";
+import { CopyableIp, CopyableText } from "../components/ui/CopyableText";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Badge, type StatusTone } from "../components/ui/StatusBadge";
 import { Button } from "../components/ui/button";
@@ -127,6 +128,67 @@ function PrintersSkeleton() {
       </Card>
     </div>
   );
+}
+
+const CONNECTION_MODE_OPTIONS: {
+  value: PrinterConnectionType;
+  label: string;
+  icon: typeof Network;
+}[] = [
+  { value: "network", label: "Rede (IP)", icon: Network },
+  { value: "shared", label: "Compartilhada", icon: Share2 },
+  { value: "local", label: "Local (USB)", icon: Usb },
+];
+
+function PrinterConnectionCell({ printer }: { printer: PrinterApi }) {
+  const mode = printer.connection_type ?? "network";
+  const ip = printer.ip?.trim() || null;
+  const hostName = printer.host_name?.trim() || null;
+
+  if (mode === "local") {
+    return (
+      <Badge tone="neutral" className="gap-1 py-0 text-[11px] font-normal max-w-full min-w-0">
+        <Usb className="w-3 h-3 shrink-0" aria-hidden="true" />
+        <span className="truncate">{hostName ? `USB · ${hostName}` : "Local (USB)"}</span>
+      </Badge>
+    );
+  }
+
+  if (mode === "shared") {
+    if (!hostName && !ip) {
+      return (
+        <Badge tone="neutral" className="gap-1 py-0 text-[11px] font-normal">
+          <Share2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+          <span>Compartilhada</span>
+        </Badge>
+      );
+    }
+
+    const primaryAddress = hostName ? `\\\\${hostName}` : `\\\\${ip}`;
+    const displayValue = hostName && ip ? `\\\\${hostName} · ${ip}` : primaryAddress;
+
+    return (
+      <span className="inline-flex items-center gap-1 max-w-full min-w-0">
+        <Share2 className="w-3 h-3 text-[var(--text-muted)] shrink-0" aria-hidden="true" />
+        <CopyableText
+          value={primaryAddress}
+          displayValue={displayValue}
+          label={`compartilhamento ${primaryAddress}`}
+          mono
+        />
+      </span>
+    );
+  }
+
+  if (!ip) {
+    return (
+      <Badge tone="neutral" className="py-0 text-[11px] font-normal">
+        Sem IP
+      </Badge>
+    );
+  }
+
+  return <CopyableIp ip={ip} />;
 }
 
 interface MaintenanceForecastCellProps {
@@ -232,7 +294,11 @@ function PrinterFormModal({
   const [name, setName] = useState(printer?.name ?? "");
   const [brand, setBrand] = useState(printer?.brand ?? "");
   const [model, setModel] = useState(printer?.model ?? "");
+  const [connectionType, setConnectionType] = useState<PrinterConnectionType>(
+    printer?.connection_type ?? "network"
+  );
   const [ip, setIp] = useState(printer?.ip ?? "");
+  const [hostName, setHostName] = useState(printer?.host_name ?? "");
   const [departmentId, setDepartmentId] = useState(() =>
     printer ? String(printer.department_id.id) : departments[0] ? String(departments[0].id) : ""
   );
@@ -275,6 +341,7 @@ function PrinterFormModal({
     const trimmedBrand = brand.trim();
     const trimmedModel = model.trim();
     const trimmedIp = ip.trim();
+    const trimmedHostName = hostName.trim();
     const trimmedDescription = description.trim();
     const parsedDepartmentId = Number(departmentId);
     const parsedSupplyId = Number(supplyId);
@@ -292,8 +359,12 @@ function PrinterFormModal({
       setValidationError("Informe o modelo da impressora.");
       return;
     }
-    if (!trimmedIp) {
+    if (connectionType === "network" && !trimmedIp) {
       setValidationError("Informe o endereço IP da impressora.");
+      return;
+    }
+    if (connectionType === "shared" && !trimmedHostName && !trimmedIp) {
+      setValidationError("Informe ao menos o nome da máquina ou o IP do computador.");
       return;
     }
     if (!Number.isInteger(parsedDepartmentId) || parsedDepartmentId <= 0) {
@@ -309,11 +380,19 @@ function PrinterFormModal({
       return;
     }
 
+    const preservedNetworkHostName =
+      printer && (printer.connection_type ?? "network") === "network"
+        ? printer.host_name?.trim() || null
+        : null;
+
     onSubmit({
       name: trimmedName,
       brand: trimmedBrand,
       model: trimmedModel,
-      ip: trimmedIp,
+      connection_type: connectionType,
+      ip: connectionType === "local" ? null : trimmedIp || null,
+      host_name:
+        connectionType === "network" ? preservedNetworkHostName : trimmedHostName || null,
       department_id: parsedDepartmentId,
       supply_id: parsedSupplyId,
       status_id: parsedStatusId,
@@ -431,27 +510,146 @@ function PrinterFormModal({
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="printer-ip"
+              <div className="space-y-1.5 sm:col-span-2">
+                <span
+                  id="printer-connection-mode-label"
                   className="block text-xs font-medium text-[var(--text-secondary)]"
                 >
-                  IP
-                </label>
-                <Input
-                  id="printer-ip"
-                  type="text"
-                  required
-                  disabled={submitting}
-                  placeholder="Ex.: 10.0.10.21"
-                  value={ip}
-                  onChange={(event) => {
-                    setIp(event.target.value);
-                    if (validationError) setValidationError(null);
-                  }}
-                  className="font-mono tabular-nums"
-                />
+                  Modo de conexão
+                </span>
+                <div
+                  role="radiogroup"
+                  aria-labelledby="printer-connection-mode-label"
+                  className="grid grid-cols-1 sm:grid-cols-3 gap-1 p-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)]"
+                >
+                  {CONNECTION_MODE_OPTIONS.map((option) => {
+                    const active = connectionType === option.value;
+                    const Icon = option.icon;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        disabled={submitting}
+                        onClick={() => {
+                          setConnectionType(option.value);
+                          if (validationError) setValidationError(null);
+                        }}
+                        className={cn(
+                          "t-press inline-flex items-center justify-center gap-1.5 h-8 px-2 rounded-md text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:opacity-50 disabled:pointer-events-none",
+                          active
+                            ? "bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border)]"
+                            : "text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent"
+                        )}
+                      >
+                        <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{option.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
+
+              {connectionType === "network" && (
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="printer-ip"
+                    className="block text-xs font-medium text-[var(--text-secondary)]"
+                  >
+                    IP
+                  </label>
+                  <Input
+                    id="printer-ip"
+                    type="text"
+                    required
+                    disabled={submitting}
+                    placeholder="Ex.: 192.168.0.50"
+                    value={ip}
+                    onChange={(event) => {
+                      setIp(event.target.value);
+                      if (validationError) setValidationError(null);
+                    }}
+                    className="font-mono tabular-nums"
+                  />
+                </div>
+              )}
+
+              {connectionType === "shared" && (
+                <>
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="printer-host-name"
+                      className="block text-xs font-medium text-[var(--text-secondary)]"
+                    >
+                      Nome da máquina
+                    </label>
+                    <Input
+                      id="printer-host-name"
+                      type="text"
+                      disabled={submitting}
+                      aria-describedby="printer-shared-hint"
+                      placeholder="Ex.: PC-FINANCEIRO"
+                      value={hostName}
+                      onChange={(event) => {
+                        setHostName(event.target.value);
+                        if (validationError) setValidationError(null);
+                      }}
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="printer-ip"
+                      className="block text-xs font-medium text-[var(--text-secondary)]"
+                    >
+                      IP do computador (opcional se DHCP)
+                    </label>
+                    <Input
+                      id="printer-ip"
+                      type="text"
+                      disabled={submitting}
+                      aria-describedby="printer-shared-hint"
+                      placeholder="Ex.: 192.168.0.42"
+                      value={ip}
+                      onChange={(event) => {
+                        setIp(event.target.value);
+                        if (validationError) setValidationError(null);
+                      }}
+                      className="font-mono tabular-nums"
+                    />
+                  </div>
+
+                  <p
+                    id="printer-shared-hint"
+                    className="text-[11px] text-[var(--text-muted)] sm:col-span-2 -mt-1.5"
+                  >
+                    Preencha pelo menos o nome da máquina ou o IP do computador.
+                  </p>
+                </>
+              )}
+
+              {connectionType === "local" && (
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="printer-host-name"
+                    className="block text-xs font-medium text-[var(--text-secondary)]"
+                  >
+                    Estação / PC (opcional)
+                  </label>
+                  <Input
+                    id="printer-host-name"
+                    type="text"
+                    disabled={submitting}
+                    placeholder="Ex.: PC-RECEPCAO-01"
+                    value={hostName}
+                    onChange={(event) => {
+                      setHostName(event.target.value);
+                      if (validationError) setValidationError(null);
+                    }}
+                  />
+                </div>
+              )}
 
               <div className="space-y-1.5">
                 <label
@@ -922,7 +1120,8 @@ export function ImpressorasPage() {
         printer.name.toLowerCase().includes(term) ||
         printer.brand.toLowerCase().includes(term) ||
         printer.model.toLowerCase().includes(term) ||
-        printer.ip.toLowerCase().includes(term) ||
+        (printer.ip ?? "").toLowerCase().includes(term) ||
+        (printer.host_name ?? "").toLowerCase().includes(term) ||
         printer.department_id.name.toLowerCase().includes(term) ||
         printer.supply_id.name.toLowerCase().includes(term)
       );
@@ -999,14 +1198,18 @@ export function ImpressorasPage() {
     setFormError(null);
 
     if (isPreviewMode) {
-      const normalizedIp = payload.ip.trim().toLowerCase();
-      const duplicateIp = printers.some(
-        (item) =>
-          item.ip.trim().toLowerCase() === normalizedIp && item.id !== editingPrinter?.id
-      );
-      if (duplicateIp) {
-        setFormError("Já existe uma impressora cadastrada com este IP.");
-        return;
+      if (payload.connection_type === "network" && payload.ip) {
+        const normalizedIp = payload.ip.trim().toLowerCase();
+        const duplicateIp = printers.some(
+          (item) =>
+            (item.connection_type ?? "network") === "network" &&
+            (item.ip ?? "").trim().toLowerCase() === normalizedIp &&
+            item.id !== editingPrinter?.id
+        );
+        if (duplicateIp) {
+          setFormError("Já existe uma impressora de rede cadastrada com este IP.");
+          return;
+        }
       }
 
       const dept = departments.find((d) => d.id === payload.department_id);
@@ -1024,7 +1227,9 @@ export function ImpressorasPage() {
           name: payload.name,
           brand: payload.brand,
           model: payload.model,
+          connection_type: payload.connection_type,
           ip: payload.ip,
+          host_name: payload.host_name,
           description: payload.description,
           department_id: { id: dept.id, name: dept.name },
           supply_id: { id: supply.id, name: supply.name },
@@ -1040,7 +1245,9 @@ export function ImpressorasPage() {
           name: payload.name,
           brand: payload.brand,
           model: payload.model,
+          connection_type: payload.connection_type,
           ip: payload.ip,
+          host_name: payload.host_name,
           description: payload.description,
           department_id: { id: dept.id, name: dept.name },
           supply_id: { id: supply.id, name: supply.name },
@@ -1077,7 +1284,13 @@ export function ImpressorasPage() {
       if (err instanceof ApiError) {
         if (err.status === 400 || err.status === 409) {
           setFormError(
-            err.detail.trim() || "Já existe uma impressora cadastrada com este IP."
+            err.detail.trim() || "Já existe uma impressora de rede cadastrada com este IP."
+          );
+          return;
+        }
+        if (err.status === 422) {
+          setFormError(
+            err.detail.trim() || "Verifique os campos obrigatórios do modo de conexão."
           );
           return;
         }
@@ -1172,7 +1385,7 @@ export function ImpressorasPage() {
                 id="printer-search"
                 value={searchTerm}
                 onChange={(event) => setSearchTerm(event.target.value)}
-                placeholder="Nome, marca, modelo, IP..."
+                placeholder="Nome, marca, modelo, IP ou PC..."
                 aria-label="Buscar impressora"
                 className="pl-9"
               />
@@ -1374,7 +1587,7 @@ export function ImpressorasPage() {
                               {printer.brand} · {printer.model}
                             </div>
                             <div className="mt-1.5">
-                              <CopyableIp ip={printer.ip} />
+                              <PrinterConnectionCell printer={printer} />
                             </div>
                           </div>
 
@@ -1490,7 +1703,7 @@ export function ImpressorasPage() {
                                 <span>
                                   {printer.brand} · {printer.model}
                                 </span>
-                                <CopyableIp ip={printer.ip} />
+                                <PrinterConnectionCell printer={printer} />
                               </div>
                             </td>
                             <td className="py-2.5 px-3 first:pl-5 last:pr-5 text-[var(--text-secondary)]">
