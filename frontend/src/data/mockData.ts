@@ -147,27 +147,27 @@ export const statusLabel: Record<PrinterStatus, string> = {
 
 export const statusColors: Record<PrinterStatus, { bg: string; text: string; dot: string; border: string }> = {
   excelente: {
-    bg: "bg-emerald-50",
-    text: "text-emerald-600",
-    dot: "bg-emerald-500",
-    border: "border-emerald-500",
+    bg: "bg-[var(--status-ok-bg)]",
+    text: "text-[var(--status-ok)]",
+    dot: "bg-[var(--status-ok)]",
+    border: "border-[var(--status-ok)]",
   },
   bom: {
-    bg: "bg-blue-50",
-    text: "text-blue-600",
-    dot: "bg-blue-500",
-    border: "border-blue-500",
+    bg: "bg-[var(--status-info-bg)]",
+    text: "text-[var(--status-info)]",
+    dot: "bg-[var(--status-info)]",
+    border: "border-[var(--status-info)]",
   },
   ruim: {
-    bg: "bg-amber-50",
-    text: "text-amber-600",
-    dot: "bg-amber-500",
-    border: "border-amber-500",
+    bg: "bg-[var(--status-warn-bg)]",
+    text: "text-[var(--status-warn)]",
+    dot: "bg-[var(--status-warn)]",
+    border: "border-[var(--status-warn)]",
   },
   critico: {
-    bg: "bg-rose-50",
-    text: "text-rose-600",
-    dot: "bg-rose-500",
-    border: "border-rose-500",
+    bg: "bg-[var(--status-danger-bg)]",
+    text: "text-[var(--status-danger)]",
+    dot: "bg-[var(--status-danger)]",
+    border: "border-[var(--status-danger)]",
   },
 };

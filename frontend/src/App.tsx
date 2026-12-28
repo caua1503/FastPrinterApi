@@ -6,6 +6,7 @@ import {
   initialManutencoes,
   initialAlertas,
 } from "./data/mockData";
+import { ThemeProvider } from "./context/ThemeContext";
 import { Sidebar } from "./components/layout/Sidebar";
 import { Topbar } from "./components/layout/Topbar";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -19,57 +20,59 @@ import "./index.css";
 
 export function App() {
   const [activePage, setActivePage] = useState<PageKey>("dashboard");
-  const [printers, setPrinters] = useState(initialPrinters);
-  const [recargas, setRecargas] = useState(initialRecargas);
-  const [manutencoes, setManutencoes] = useState(initialManutencoes);
-  const [alertas, setAlertas] = useState(initialAlertas);
+  const [printers] = useState(initialPrinters);
+  const [recargas] = useState(initialRecargas);
+  const [manutencoes] = useState(initialManutencoes);
+  const [alertas] = useState(initialAlertas);
 
   return (
-    <div className="flex min-h-screen bg-[#f4f6fb] text-[#1d2333] font-sans antialiased">
-      {/* Barra Lateral */}
-      <Sidebar activePage={activePage} onSelectPage={setActivePage} />
+    <ThemeProvider>
+      <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] font-sans antialiased">
+        <Sidebar activePage={activePage} onSelectPage={setActivePage} />
 
-      {/* Conteúdo Principal */}
-      <div className="flex-1 flex flex-col min-w-0">
-        <Topbar activePage={activePage} />
+        <div className="flex-1 flex flex-col min-w-0">
+          <Topbar activePage={activePage} onSelectPage={setActivePage} />
 
-        <main className="flex-1 p-7 overflow-y-auto">
-          {activePage === "dashboard" && (
-            <DashboardPage
-              printers={printers}
-              recargas={recargas}
-              alertas={alertas}
-            />
-          )}
+          <main className="flex-1 overflow-y-auto">
+            <div key={activePage} className="t-panel-reveal max-w-6xl mx-auto px-6 py-6">
+              {activePage === "dashboard" && (
+                <DashboardPage
+                  printers={printers}
+                  recargas={recargas}
+                  alertas={alertas}
+                />
+              )}
 
-          {activePage === "impressoras" && (
-            <ImpressorasPage printers={printers} />
-          )}
+              {activePage === "impressoras" && (
+                <ImpressorasPage printers={printers} />
+              )}
 
-          {activePage === "manutencoes" && (
-            <ManutencoesPage manutencoes={manutencoes} />
-          )}
+              {activePage === "manutencoes" && (
+                <ManutencoesPage manutencoes={manutencoes} />
+              )}
 
-          {activePage === "recargas" && (
-            <RecargasPage recargas={recargas} />
-          )}
+              {activePage === "recargas" && (
+                <RecargasPage recargas={recargas} />
+              )}
 
-          {activePage === "alertas" && (
-            <AlertasPage alertas={alertas} />
-          )}
+              {activePage === "alertas" && (
+                <AlertasPage alertas={alertas} />
+              )}
 
-          {activePage === "relatorios" && (
-            <RelatoriosPage
-              printers={printers}
-              recargas={recargas}
-              manutencoes={manutencoes}
-            />
-          )}
+              {activePage === "relatorios" && (
+                <RelatoriosPage
+                  printers={printers}
+                  recargas={recargas}
+                  manutencoes={manutencoes}
+                />
+              )}
 
-          {activePage === "configuracoes" && <ConfiguracoesPage />}
-        </main>
+              {activePage === "configuracoes" && <ConfiguracoesPage />}
+            </div>
+          </main>
+        </div>
       </div>
-    </div>
+    </ThemeProvider>
   );
 }
 

@@ -4,7 +4,20 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="./logo.svg" />
-    <title>Sistema de Impressoras - FastPrinter</title>
+    <title>FastPrinter</title>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("fastprinter-theme");
+          document.documentElement.setAttribute(
+            "data-theme",
+            t === "soft-dark" || t === "dark" ? t : "white"
+          );
+        } catch (e) {
+          document.documentElement.setAttribute("data-theme", "white");
+        }
+      })();
+    </script>
     <script type="module" src="./frontend.tsx" async></script>
   </head>
   <body>
