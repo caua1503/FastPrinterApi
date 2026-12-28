@@ -11,10 +11,10 @@
           var t = localStorage.getItem("fastprinter-theme");
           document.documentElement.setAttribute(
             "data-theme",
-            t === "soft-dark" || t === "dark" ? t : "white"
+            t === "white" || t === "dark" ? t : "soft-dark"
           );
         } catch (e) {
-          document.documentElement.setAttribute("data-theme", "white");
+          document.documentElement.setAttribute("data-theme", "soft-dark");
         }
       })();
     </script>

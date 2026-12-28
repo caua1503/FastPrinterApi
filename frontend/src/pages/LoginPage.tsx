@@ -50,25 +50,28 @@ export function LoginPage() {
   }
 
   return (
-    <div className="relative min-h-screen flex flex-col items-center justify-center bg-[var(--bg-canvas)] text-[var(--text-primary)] px-6 py-6">
-      <div className="absolute top-4 right-4">
+    <div className="min-h-screen flex flex-col items-center justify-center bg-[var(--bg-canvas)] text-[var(--text-primary)] p-6">
+      <div className="fixed top-5 right-5 z-10">
         <ThemeSwitcher />
       </div>
 
-      <div className="w-full max-w-sm t-panel-reveal">
+      <div className="w-full max-w-[380px] t-panel-reveal">
         <Card className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
-          <CardContent className="p-6 space-y-6">
+          <CardContent className="p-5 space-y-4">
             <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-[var(--accent)] text-[var(--accent-fg)]">
-                  <Printer className="size-5" aria-hidden="true" />
-                </div>
-                <div className="space-y-0.5 text-left">
-                  <h1 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
+              <div className="flex items-center gap-2">
+                <span
+                  aria-hidden="true"
+                  className="flex w-7 h-7 shrink-0 items-center justify-center rounded-lg bg-[var(--accent)] text-[var(--accent-fg)]"
+                >
+                  <Printer className="w-4 h-4" aria-hidden="true" />
+                </span>
+                <div className="text-left">
+                  <h1 className="text-[15px] font-semibold leading-tight tracking-tight text-[var(--text-primary)]">
                     FastPrinter
                   </h1>
                   <p className="text-xs text-[var(--text-muted)]">
-                    Acesse o painel operacional de impressoras.
+                    Acesso ao painel de gestão
                   </p>
                 </div>
               </div>
@@ -80,20 +83,22 @@ export function LoginPage() {
               )}
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
-              {error && (
-                <div
-                  role="alert"
-                  className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
-                >
-                  {error}
-                </div>
-              )}
+            <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+              <div className="min-h-9 flex items-center" aria-live="polite">
+                {error ? (
+                  <div
+                    role="alert"
+                    className="t-text-swap w-full rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+                  >
+                    {error}
+                  </div>
+                ) : null}
+              </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-1">
                 <label
                   htmlFor="login-username"
-                  className="block text-xs font-medium text-[var(--text-secondary)]"
+                  className="block text-[11px] font-medium text-[var(--text-muted)]"
                 >
                   Usuário
                 </label>
@@ -109,10 +114,10 @@ export function LoginPage() {
                 />
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-1">
                 <label
                   htmlFor="login-password"
-                  className="block text-xs font-medium text-[var(--text-secondary)]"
+                  className="block text-[11px] font-medium text-[var(--text-muted)]"
                 >
                   Senha
                 </label>
@@ -137,7 +142,11 @@ export function LoginPage() {
                     onClick={() => setShowPassword((prev) => !prev)}
                     className="absolute right-0.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]"
                   >
-                    {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                    {showPassword ? (
+                      <EyeOff key="hide" className="size-4 t-icon-swap" aria-hidden="true" />
+                    ) : (
+                      <Eye key="show" className="size-4 t-icon-swap" aria-hidden="true" />
+                    )}
                   </Button>
                 </div>
               </div>

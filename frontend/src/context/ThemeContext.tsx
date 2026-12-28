@@ -26,7 +26,7 @@ function readInitialTheme(): Theme {
   } catch {
     // ignore storage restrictions
   }
-  return "white";
+  return "soft-dark";
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {

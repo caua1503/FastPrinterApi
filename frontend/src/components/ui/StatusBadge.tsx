@@ -52,7 +52,10 @@ export function Badge({ tone = "neutral", dot = false, children, className }: Ba
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium",
+        "inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-medium whitespace-nowrap",
+        tone === "neutral"
+          ? "rounded-md border border-[var(--border)]"
+          : "rounded-full",
         styles.bg,
         styles.text,
         className

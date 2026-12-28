@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Pencil, RefreshCw, Search, Trash2 } from "lucide-react";
+import { CheckCheck, Pencil, RefreshCw, Search, Trash2 } from "lucide-react";
 import { isPreviewMode } from "../config/env";
+import { useAlertsCount } from "../context/AlertsCountContext";
 import { useAuth } from "../context/AuthContext";
+import { useRouter } from "../context/RouterContext";
 import { initialAlertHistory, initialPrintersApi } from "../data/mockData";
 import { cn } from "../lib/utils";
 import { ApiError } from "../services/api";
@@ -19,8 +21,10 @@ import {
 import { EmptyState } from "../components/ui/EmptyState";
 import { Input, NativeSelect } from "../components/ui/input";
 import { Badge, type StatusTone } from "../components/ui/StatusBadge";
+import { UnderlineTabs } from "../components/ui/Tabs";
 
 type PeriodPreset = 7 | 30 | 90;
+type SeverityTab = "all" | "critical" | "warn" | "info";
 
 const PERIOD_PRESETS: readonly { days: PeriodPreset; label: string }[] = [
   { days: 7, label: "7d" },
@@ -62,6 +66,14 @@ const ALERT_LABELS: Record<string, string> = {
   error: "Erro",
 };
 
+const DOT_BY_TONE: Record<StatusTone, string> = {
+  danger: "bg-[var(--status-danger)]",
+  warn: "bg-[var(--status-warn)]",
+  info: "bg-[var(--status-info)]",
+  ok: "bg-[var(--status-ok)]",
+  neutral: "bg-[var(--text-muted)]",
+};
+
 const TEXTAREA_CLASSES =
   "w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors outline-none resize-y focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50";
 
@@ -86,6 +98,13 @@ function getAlertTone(alertType: string): StatusTone {
   return ALERT_TONES[normalizeAlertKey(alertType)] ?? "neutral";
 }
 
+function getSeverityBucket(alertType: string): Exclude<SeverityTab, "all"> {
+  const tone = getAlertTone(alertType);
+  if (tone === "danger") return "critical";
+  if (tone === "warn") return "warn";
+  return "info";
+}
+
 function formatAlertLabel(alertType: string): string {
   const normalized = normalizeAlertKey(alertType);
   if (ALERT_LABELS[normalized]) {
@@ -104,18 +123,38 @@ function formatDate(value: string): string {
   return value;
 }
 
+function formatRelativeDate(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
+  if (!match?.[1] || !match[2] || !match[3]) {
+    return value;
+  }
+  const target = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffDays = Math.round((today.getTime() - target.getTime()) / 86_400_000);
+  const formatted = `${match[3]}/${match[2]}/${match[1]}`;
+
+  if (diffDays === 0) return `Hoje · ${formatted}`;
+  if (diffDays === 1) return `Ontem · ${formatted}`;
+  if (diffDays > 1 && diffDays <= 30) return `há ${diffDays}d · ${formatted}`;
+  return formatted;
+}
+
 function AlertsSkeleton() {
   return (
     <Card aria-busy="true" aria-label="Carregando alertas">
       <CardContent className="p-0">
         <div className="divide-y divide-[var(--border-subtle)]">
           {Array.from({ length: 5 }).map((_, idx) => (
-            <div key={idx} className="flex items-center gap-4 px-5 py-3.5">
-              <div className="h-3.5 w-8 rounded bg-[var(--bg-subtle)] animate-pulse" />
-              <div className="h-5 w-28 rounded-full bg-[var(--bg-subtle)] animate-pulse" />
-              <div className="h-4 w-36 rounded bg-[var(--bg-subtle)] animate-pulse" />
-              <div className="h-4 flex-1 max-w-md rounded bg-[var(--bg-subtle)] animate-pulse" />
-              <div className="h-4 w-20 rounded bg-[var(--bg-subtle)] animate-pulse" />
+            <div key={idx} className="flex items-center justify-between gap-4 px-5 py-3.5">
+              <div className="flex items-center gap-3 flex-1 min-w-0">
+                <div className="w-2 h-2 rounded-full bg-[var(--bg-subtle)] animate-pulse shrink-0" />
+                <div className="space-y-1.5 flex-1">
+                  <div className="h-4 w-48 rounded bg-[var(--bg-subtle)] animate-pulse" />
+                  <div className="h-3.5 w-72 max-w-full rounded bg-[var(--bg-subtle)] animate-pulse" />
+                </div>
+              </div>
+              <div className="h-4 w-24 rounded bg-[var(--bg-subtle)] animate-pulse shrink-0" />
             </div>
           ))}
         </div>
@@ -210,7 +249,7 @@ function EditAlertModal({
         <CardHeader className="flex-col items-start gap-1">
           <CardTitle id="alert-edit-title">Editar alerta</CardTitle>
           <CardDescription>
-            Atualize os dados do alerta #{alertItem.id}.
+            Atualize os dados da ocorrência selecionada.
           </CardDescription>
         </CardHeader>
 
@@ -310,7 +349,7 @@ function EditAlertModal({
                 htmlFor="alert-description"
                 className="block text-xs font-medium text-[var(--text-secondary)]"
               >
-                Descrição
+                Mensagem
               </label>
               <textarea
                 id="alert-description"
@@ -418,6 +457,9 @@ function DeleteAlertModal({
 
 export function AlertasPage() {
   const { hasRole } = useAuth();
+  const { navigateToPage } = useRouter();
+  const { acknowledgedIds, acknowledgeAlert, acknowledgeMany, syncAlertIds, refreshAlertsCount } =
+    useAlertsCount();
   const canManage = hasRole("member");
 
   const [alerts, setAlerts] = useState<AlertHistory[]>(() =>
@@ -436,6 +478,7 @@ export function AlertasPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const [severityTab, setSeverityTab] = useState<SeverityTab>("all");
   const [searchTerm, setSearchTerm] = useState("");
   const [printerFilter, setPrinterFilter] = useState("");
   const [timeStart, setTimeStart] = useState(() => daysAgoIso(30));
@@ -463,6 +506,11 @@ export function AlertasPage() {
     const match = PERIOD_PRESETS.find((preset) => timeStart === daysAgoIso(preset.days));
     return match?.days ?? null;
   }, [timeStart, timeEnd]);
+
+  useEffect(() => {
+    if (!isPreviewMode) return;
+    syncAlertIds(alerts.map((item) => item.id));
+  }, [alerts, syncAlertIds]);
 
   const loadPrintersList = useCallback(async () => {
     if (isPreviewMode) return;
@@ -600,7 +648,7 @@ export function AlertasPage() {
 
   const baseAlerts = isPreviewMode ? previewPeriodFiltered : alerts;
 
-  const filteredAlerts = useMemo(() => {
+  const searchedAlerts = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
     if (!term) return baseAlerts;
 
@@ -621,8 +669,44 @@ export function AlertasPage() {
     });
   }, [baseAlerts, printerNameById, searchTerm]);
 
+  const severityCounts = useMemo(() => {
+    let critical = 0;
+    let warn = 0;
+    let info = 0;
+    for (const item of searchedAlerts) {
+      const bucket = getSeverityBucket(item.alert_type);
+      if (bucket === "critical") critical += 1;
+      else if (bucket === "warn") warn += 1;
+      else info += 1;
+    }
+    return {
+      all: searchedAlerts.length,
+      critical,
+      warn,
+      info,
+    };
+  }, [searchedAlerts]);
+
+  const filteredAlerts = useMemo(() => {
+    if (severityTab === "all") return searchedAlerts;
+    return searchedAlerts.filter((item) => getSeverityBucket(item.alert_type) === severityTab);
+  }, [searchedAlerts, severityTab]);
+
+  const unacknowledgedVisibleIds = useMemo(
+    () => filteredAlerts.filter((item) => !acknowledgedIds.has(item.id)).map((item) => item.id),
+    [filteredAlerts, acknowledgedIds]
+  );
+
   function handleSelectPreset(days: PeriodPreset) {
     setTimeStart(daysAgoIso(days));
+    setTimeEnd(daysAgoIso(0));
+  }
+
+  function handleClearFilters() {
+    setSeverityTab("all");
+    setSearchTerm("");
+    setPrinterFilter("");
+    setTimeStart(daysAgoIso(30));
     setTimeEnd(daysAgoIso(0));
   }
 
@@ -699,6 +783,7 @@ export function AlertasPage() {
       await updateAlertHistory(editingAlert.id, payload);
       setEditingAlert(null);
       notifyIfOutsideActiveFilter(payload.printer_id, payload.date);
+      void refreshAlertsCount();
       if (!hasMissingDates && !hasInvertedRange) {
         void loadAlerts(false);
       }
@@ -735,6 +820,7 @@ export function AlertasPage() {
     try {
       await deleteAlertHistory(deletingAlert.id);
       setDeletingAlert(null);
+      void refreshAlertsCount();
       if (!hasMissingDates && !hasInvertedRange) {
         void loadAlerts(false);
       }
@@ -760,14 +846,28 @@ export function AlertasPage() {
   }
 
   const isInitialLoading = !isPreviewMode && loading && !hasLoaded;
-  const hasFiltersActive = Boolean(searchTerm.trim() || printerFilter);
+  const hasFiltersActive = Boolean(
+    searchTerm.trim() || printerFilter || severityTab !== "all" || activePreset !== 30
+  );
   const showTruncatedNote = !isPreviewMode && totalAlerts > alerts.length;
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
-          <div className="relative flex-1 min-w-[200px] max-w-xs">
+      <UnderlineTabs
+        ariaLabel="Filtrar alertas por severidade"
+        value={severityTab}
+        onChange={setSeverityTab}
+        items={[
+          { value: "all", label: "Todos", count: severityCounts.all },
+          { value: "critical", label: "Críticos", count: severityCounts.critical },
+          { value: "warn", label: "Avisos", count: severityCounts.warn },
+          { value: "info", label: "Informativos", count: severityCounts.info },
+        ]}
+      />
+
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+          <div className="relative flex-1 min-w-[200px] sm:max-w-xs">
             <Search
               className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none"
               aria-hidden="true"
@@ -775,7 +875,7 @@ export function AlertasPage() {
             <Input
               value={searchTerm}
               onChange={(event) => setSearchTerm(event.target.value)}
-              placeholder="Buscar por impressora, tipo ou descrição..."
+              placeholder="Buscar por impressora ou mensagem..."
               aria-label="Buscar alertas"
               className="pl-9"
             />
@@ -785,7 +885,7 @@ export function AlertasPage() {
             value={printerFilter}
             onChange={(event) => setPrinterFilter(event.target.value)}
             aria-label="Filtrar por impressora"
-            className="w-full sm:w-52"
+            className="w-full sm:w-44"
           >
             <option value="">Todas as impressoras</option>
             {printers.map((printer) => (
@@ -798,7 +898,7 @@ export function AlertasPage() {
           <div
             role="group"
             aria-label="Atalhos de período"
-            className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-0.5"
+            className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)]"
           >
             {PERIOD_PRESETS.map((preset) => {
               const isActive = activePreset === preset.days;
@@ -811,8 +911,8 @@ export function AlertasPage() {
                   className={cn(
                     "t-press h-8 px-2.5 rounded-md text-xs font-medium tabular-nums cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
                     isActive
-                      ? "bg-[var(--accent)] text-[var(--accent-fg)]"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border)]"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent"
                   )}
                 >
                   {preset.label}
@@ -842,14 +942,28 @@ export function AlertasPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <Button
             type="button"
             variant="secondary"
+            size="sm"
+            disabled={unacknowledgedVisibleIds.length === 0}
+            onClick={() => acknowledgeMany(unacknowledgedVisibleIds)}
+          >
+            <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Marcar todos como vistos</span>
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
             onClick={handleRefresh}
             disabled={refreshing || isInitialLoading || hasMissingDates || hasInvertedRange}
           >
-            <RefreshCw className={cn("w-4 h-4", refreshing && "animate-spin")} aria-hidden="true" />
+            <RefreshCw
+              className={cn("w-3.5 h-3.5", refreshing && "animate-spin")}
+              aria-hidden="true"
+            />
             <span>Atualizar</span>
           </Button>
         </div>
@@ -914,8 +1028,8 @@ export function AlertasPage() {
 
           {(isPreviewMode || (hasLoaded && !loadError)) && !hasInvertedRange && !hasMissingDates && (
             <Card>
-              <CardContent className="p-0">
-                {filteredAlerts.length === 0 ? (
+              {filteredAlerts.length === 0 ? (
+                <CardContent className="p-0">
                   <EmptyState
                     message={
                       hasFiltersActive
@@ -924,98 +1038,128 @@ export function AlertasPage() {
                     }
                     description={
                       hasFiltersActive
-                        ? "Tente ajustar a busca, a impressora ou ampliar a janela de datas."
+                        ? "Tente ajustar a busca, a severidade, a impressora ou ampliar a janela de datas."
                         : "Amplie o período selecionado para consultar ocorrências mais antigas."
                     }
+                    action={
+                      hasFiltersActive ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={handleClearFilters}
+                        >
+                          Limpar filtros
+                        </Button>
+                      ) : undefined
+                    }
                   />
-                ) : (
-                  <>
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-[13px] border-collapse">
-                        <thead>
-                          <tr className="text-xs font-medium text-[var(--text-muted)] border-b border-[var(--border)]">
-                            <th className="text-left py-2.5 px-5 font-medium w-20">ID</th>
-                            <th className="text-left py-2.5 px-3 font-medium">Tipo</th>
-                            <th className="text-left py-2.5 px-3 font-medium">Impressora</th>
-                            <th className="text-left py-2.5 px-3 font-medium">Descrição</th>
-                            <th className="text-left py-2.5 px-3 font-medium w-32">Data</th>
-                            {canManage && (
-                              <th className="text-right py-2.5 px-5 font-medium w-28">Ações</th>
-                            )}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {filteredAlerts.map((item) => {
-                            const printerName =
-                              printerNameById.get(item.printer_id) ??
-                              `Impressora #${item.printer_id}`;
-                            const formattedLabel = formatAlertLabel(item.alert_type);
+                </CardContent>
+              ) : (
+                <>
+                  <CardContent className="p-5 divide-y divide-[var(--border-subtle)]">
+                    {filteredAlerts.map((item) => {
+                      const printerName =
+                        printerNameById.get(item.printer_id) ??
+                        `Impressora #${item.printer_id}`;
+                      const tone = getAlertTone(item.alert_type);
+                      const formattedLabel = formatAlertLabel(item.alert_type);
+                      const isAcknowledged = acknowledgedIds.has(item.id);
+                      const descriptionText =
+                        item.description?.trim() || "Sem detalhes adicionais.";
 
-                            return (
-                              <tr
-                                key={item.id}
-                                className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
-                              >
-                                <td className="py-3 px-5 font-mono text-xs text-[var(--text-muted)] tabular-nums">
-                                  {item.id}
-                                </td>
-                                <td className="py-3 px-3 whitespace-nowrap">
-                                  <Badge tone={getAlertTone(item.alert_type)} dot>
-                                    {formattedLabel}
-                                  </Badge>
-                                </td>
-                                <td className="py-3 px-3 font-medium text-[var(--text-primary)]">
+                      return (
+                        <div
+                          key={item.id}
+                          className={cn(
+                            "flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 py-3 first:pt-0 last:pb-0",
+                            isAcknowledged && "opacity-55"
+                          )}
+                        >
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <span
+                              className={cn(
+                                "w-2 h-2 rounded-full shrink-0 mt-1.5",
+                                DOT_BY_TONE[tone]
+                              )}
+                              aria-hidden="true"
+                            />
+                            <div className="min-w-0">
+                              <div className="text-[13px] text-[var(--text-secondary)]">
+                                <strong className="font-medium text-[var(--text-primary)]">
                                   {printerName}
-                                </td>
-                                <td className="py-3 px-3 text-[var(--text-secondary)]">
-                                  {item.description?.trim() || "—"}
-                                </td>
-                                <td className="py-3 px-3 text-[var(--text-secondary)] tabular-nums whitespace-nowrap">
-                                  {formatDate(item.date)}
-                                </td>
-                                {canManage && (
-                                  <td className="py-3 px-5">
-                                    <div className="flex items-center justify-end gap-1">
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon-sm"
-                                        aria-label={`Editar alerta ${item.id} de ${printerName}`}
-                                        title="Editar"
-                                        onClick={() => openEditModal(item)}
-                                      >
-                                        <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                                      </Button>
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon-sm"
-                                        aria-label={`Excluir alerta ${item.id} de ${printerName}`}
-                                        title="Excluir"
-                                        className="hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
-                                        onClick={() => openDeleteModal(item)}
-                                      >
-                                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                      </Button>
-                                    </div>
-                                  </td>
-                                )}
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
+                                </strong>
+                                {" — "}
+                                {descriptionText}
+                              </div>
+                              <div className="mt-1.5 flex items-center gap-2">
+                                <Badge tone={tone}>{formattedLabel}</Badge>
+                                <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                                  {formatRelativeDate(item.date)}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
 
-                    {showTruncatedNote && (
-                      <div className="border-t border-[var(--border-subtle)] px-5 py-2.5 text-xs text-[var(--text-muted)] tabular-nums">
-                        Exibindo {alerts.length} de {totalAlerts} alertas no período. Ajuste as
-                        datas ou filtre por impressora para refinar a listagem.
-                      </div>
-                    )}
-                  </>
-                )}
-              </CardContent>
+                          <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pl-4 sm:pl-0">
+                            <button
+                              type="button"
+                              onClick={() => navigateToPage("impressoras")}
+                              className="t-press text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] px-1.5 py-1 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                            >
+                              Ver impressora →
+                            </button>
+
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              disabled={isAcknowledged}
+                              onClick={() => acknowledgeAlert(item.id)}
+                            >
+                              {isAcknowledged ? "Visto" : "Marcar visto"}
+                            </Button>
+
+                            {canManage && (
+                              <>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  className="size-8"
+                                  aria-label={`Editar alerta de ${printerName} em ${formatDate(item.date)}`}
+                                  title="Editar"
+                                  onClick={() => openEditModal(item)}
+                                >
+                                  <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  className="size-8 hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+                                  aria-label={`Excluir alerta de ${printerName} em ${formatDate(item.date)}`}
+                                  title="Excluir"
+                                  onClick={() => openDeleteModal(item)}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                </Button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </CardContent>
+
+                  {showTruncatedNote && (
+                    <div className="border-t border-[var(--border-subtle)] px-5 py-2.5 text-xs text-[var(--text-muted)] tabular-nums">
+                      Exibindo {alerts.length} de {totalAlerts} alertas no período. Ajuste as
+                      datas ou filtre por impressora para refinar a listagem.
+                    </div>
+                  )}
+                </>
+              )}
             </Card>
           )}
         </>

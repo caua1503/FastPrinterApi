@@ -1,48 +1,99 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Check,
+  ChevronDown,
+  Droplets,
+  Plus,
+  Printer as PrinterIcon,
+  RefreshCw,
+  Wrench,
+} from "lucide-react";
 import { isPreviewMode } from "../config/env";
+import { useAlertsCount } from "../context/AlertsCountContext";
+import { useAuth } from "../context/AuthContext";
+import { useRouter } from "../context/RouterContext";
+import {
+  initialAlertHistory,
+  initialDepartments,
+  initialMaintenanceHistory,
+  initialMaintenanceInfo,
+  initialPrintersApi,
+  initialRefillHistory,
+  initialSupplies,
+  initialSupplyTypes,
+} from "../data/mockData";
+import { cn } from "../lib/utils";
 import { ApiError, fetchDashboardSummary } from "../services/api";
+import { listDepartments } from "../services/departments";
+import { listMaintenanceHistory, listRefillHistory } from "../services/history";
+import { listPrinterMaintenanceInfo } from "../services/maintenance";
+import { listPrinters } from "../services/printers";
+import { listSupplies, listSupplyTypes } from "../services/supplies";
 import type {
   Alerta,
   DashboardSummary,
+  Department,
+  MaintenanceHistory,
   Printer,
+  PrinterApi,
+  PrinterMaintenanceInfoItem,
   PrinterStatus,
   Recarga,
+  Supply,
+  SupplyType,
 } from "../types";
-import { cn } from "../lib/utils";
-import { Card, CardHeader, CardTitle, CardContent } from "../components/ui/card";
-import { KpiCard } from "../components/ui/KpiCard";
-import { EmptyState } from "../components/ui/EmptyState";
 import { Button } from "../components/ui/button";
-import type { StatusTone } from "../components/ui/StatusBadge";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "../components/ui/card";
+import { EmptyState } from "../components/ui/EmptyState";
+import { KpiCard } from "../components/ui/KpiCard";
+import { Badge, type StatusTone } from "../components/ui/StatusBadge";
+import { UnderlineTabs, type TabItem } from "../components/ui/Tabs";
 
 interface DashboardPageProps {
-  printers: Printer[];
-  recargas: Recarga[];
-  alertas: Alerta[];
+  printers?: Printer[];
+  recargas?: Recarga[];
+  alertas?: Alerta[];
 }
 
-interface KpiItem {
+type ActivityTab = "refills" | "maintenance";
+type HealthTab = "departments" | "supplies";
+
+interface ActivityRow {
   key: string;
-  label: string;
-  value: number;
-  tone: StatusTone;
-}
-
-interface RefillRow {
-  id: number;
-  name: string;
+  printerName: string;
+  departmentName: string;
   date: string;
-  supplyType: string;
-  supplyName: string;
+  badgeLabel: string;
+  badgeTone: StatusTone;
 }
 
 interface AlertRow {
-  key: string;
+  id: number;
+  printerName: string;
+  description: string;
   dotClass: string;
-  text: string;
-  date: string;
+  relativeTime: string;
 }
+
+interface ForecastRow {
+  printerId: number;
+  printerName: string;
+  departmentName: string;
+  deadlineLabel: string | null;
+  deadlineTone: StatusTone;
+  cleaningPct: number | null;
+  urgencyScore: number;
+}
+
+const ACTIVITY_TABS: TabItem<ActivityTab>[] = [
+  { value: "refills", label: "Últimas recargas" },
+  { value: "maintenance", label: "Manutenções recentes" },
+];
+
+const HEALTH_TABS: TabItem<HealthTab>[] = [
+  { value: "departments", label: "Saúde por departamento" },
+  { value: "supplies", label: "Insumos" },
+];
 
 const STATUS_TONES: Record<string, StatusTone> = {
   excelente: "ok",
@@ -86,6 +137,15 @@ const ALERT_DOT_CLASSES: Record<string, string> = {
   success: "bg-[var(--status-ok)]",
 };
 
+const ALERT_DEFAULT_LABELS: Record<string, string> = {
+  limpeza_urgente: "Limpeza urgente necessária",
+  critico: "Status crítico registrado",
+  critical: "Status crítico registrado",
+  alerta: "Alerta operacional",
+  atencao: "Requer atenção",
+  info: "Registro informativo",
+};
+
 function normalizeKey(value: string): string {
   return value
     .normalize("NFD")
@@ -98,36 +158,116 @@ function getStatusTone(status: string): StatusTone {
   return STATUS_TONES[normalizeKey(status)] ?? "neutral";
 }
 
+function getStatusBucket(status: string): "ok" | "info" | "warn" | "danger" | "neutral" {
+  const tone = getStatusTone(status);
+  if (tone === "ok") return "ok";
+  if (tone === "info") return "info";
+  if (tone === "warn") return "warn";
+  if (tone === "danger") return "danger";
+  return "neutral";
+}
+
 function getAlertDotClass(alertType: string): string {
   return ALERT_DOT_CLASSES[normalizeKey(alertType)] ?? "bg-[var(--status-warn)]";
 }
 
+function getMaintenanceTone(eventType: string): StatusTone {
+  const normalized = normalizeKey(eventType);
+  if (normalized.includes("corretiv")) return "warn";
+  if (normalized.includes("preventiv")) return "info";
+  if (normalized.includes("emerg") || normalized.includes("crit")) return "danger";
+  return "neutral";
+}
+
 function formatDate(value: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
-  if (!match) return value;
-  const [, year, month, day] = match;
-  return year && month && day ? `${day}/${month}/${year}` : value;
+  if (!match?.[1] || !match[2] || !match[3]) return value;
+  return `${match[3]}/${match[2]}/${match[1]}`;
+}
+
+function formatTimeHHMM(date: Date): string {
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  return `${hours}:${minutes}`;
+}
+
+function getMonthStartIso(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  return `${year}-${month}-01`;
+}
+
+function parseLocalDate(value: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
+  if (match?.[1] && match[2] && match[3]) {
+    return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  }
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function daysUntil(value: string): number | null {
+  const target = parseLocalDate(value);
+  if (!target) return null;
+  const now = new Date();
+  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const targetMidnight = new Date(target.getFullYear(), target.getMonth(), target.getDate());
+  return Math.round((targetMidnight.getTime() - todayMidnight.getTime()) / 86_400_000);
+}
+
+function formatRelativeTime(value: string): string {
+  const diffDays = daysUntil(value);
+  if (diffDays === null) return value;
+  const elapsed = -diffDays;
+  if (elapsed <= 0) return "Hoje";
+  if (elapsed === 1) return "Ontem";
+  if (elapsed < 30) return `há ${elapsed} dias`;
+  return formatDate(value);
+}
+
+function formatForecastDeadline(nextRefill: string | null): {
+  label: string;
+  tone: "danger" | "warn" | "neutral";
+} | null {
+  if (!nextRefill) return null;
+  const days = daysUntil(nextRefill);
+  if (days === null) return null;
+  if (days < 0) return { label: "Atrasada", tone: "danger" };
+  if (days === 0) return { label: "Recarga hoje", tone: "danger" };
+  if (days === 1) return { label: "Recarga em 1 dia", tone: "danger" };
+  if (days <= 7) return { label: `Recarga em ${days} dias`, tone: "warn" };
+  return { label: `Recarga em ${days} dias`, tone: "neutral" };
 }
 
 function DashboardSkeleton() {
   return (
-    <div className="space-y-6" aria-busy="true" aria-label="Carregando dashboard">
-      <div className="grid grid-cols-4 max-md:grid-cols-2 gap-4">
+    <div className="space-y-5" aria-busy="true" aria-label="Carregando dashboard">
+      <div className="flex items-center justify-between gap-3">
+        <div className="h-4 w-56 rounded bg-[var(--bg-subtle)] animate-pulse" />
+        <div className="flex items-center gap-2">
+          <div className="h-8 w-24 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+          <div className="h-8 w-28 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {Array.from({ length: 4 }).map((_, idx) => (
           <div
             key={idx}
             className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-5 space-y-3"
           >
-            <div className="h-3 w-20 rounded bg-[var(--bg-subtle)] animate-pulse" />
-            <div className="h-7 w-12 rounded bg-[var(--bg-subtle)] animate-pulse" />
+            <div className="h-3 w-24 rounded bg-[var(--bg-subtle)] animate-pulse" />
+            <div className="h-7 w-16 rounded bg-[var(--bg-subtle)] animate-pulse" />
+            <div className="h-3 w-28 rounded bg-[var(--bg-subtle)] animate-pulse" />
           </div>
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr] gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr] gap-4">
         <Card>
           <CardHeader>
-            <div className="h-4 w-32 rounded bg-[var(--bg-subtle)] animate-pulse" />
+            <div className="h-4 w-44 rounded bg-[var(--bg-subtle)] animate-pulse" />
           </CardHeader>
           <CardContent className="space-y-3">
             {Array.from({ length: 5 }).map((_, idx) => (
@@ -144,8 +284,31 @@ function DashboardSkeleton() {
             {Array.from({ length: 4 }).map((_, idx) => (
               <div key={idx} className="space-y-1.5">
                 <div className="h-4 w-full rounded bg-[var(--bg-subtle)] animate-pulse" />
-                <div className="h-3 w-20 rounded bg-[var(--bg-subtle)] animate-pulse" />
+                <div className="h-3 w-24 rounded bg-[var(--bg-subtle)] animate-pulse" />
               </div>
+            ))}
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card>
+          <CardHeader>
+            <div className="h-4 w-36 rounded bg-[var(--bg-subtle)] animate-pulse" />
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <div key={idx} className="h-8 w-full rounded bg-[var(--bg-subtle)] animate-pulse" />
+            ))}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <div className="h-4 w-40 rounded bg-[var(--bg-subtle)] animate-pulse" />
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <div key={idx} className="h-6 w-full rounded bg-[var(--bg-subtle)] animate-pulse" />
             ))}
           </CardContent>
         </Card>
@@ -154,14 +317,61 @@ function DashboardSkeleton() {
   );
 }
 
-export function DashboardPage({ printers, recargas, alertas }: DashboardPageProps) {
+export function DashboardPage({
+  printers: fallbackPrinters = [],
+  recargas: _fallbackRecargas = [],
+  alertas: _fallbackAlertas = [],
+}: DashboardPageProps) {
+  const { hasRole } = useAuth();
+  const { navigateToPage } = useRouter();
+  const { pendingCount, acknowledgedIds, acknowledgeAlert, refreshAlertsCount } = useAlertsCount();
+
+  const canRegister = hasRole("member");
+
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [maintenanceInfo, setMaintenanceInfo] = useState<PrinterMaintenanceInfoItem[]>(() =>
+    isPreviewMode ? initialMaintenanceInfo : []
+  );
+  const [apiPrinters, setApiPrinters] = useState<PrinterApi[]>(() =>
+    isPreviewMode ? initialPrintersApi : []
+  );
+  const [departments, setDepartments] = useState<Department[]>(() =>
+    isPreviewMode ? initialDepartments : []
+  );
+  const [supplies, setSupplies] = useState<Supply[]>(() =>
+    isPreviewMode ? initialSupplies : []
+  );
+  const [supplyTypes, setSupplyTypes] = useState<SupplyType[]>(() =>
+    isPreviewMode ? initialSupplyTypes : []
+  );
+  const [maintenanceHistory, setMaintenanceHistory] = useState<MaintenanceHistory[]>(() =>
+    isPreviewMode ? initialMaintenanceHistory : []
+  );
+  const [monthlyRefillsTotal, setMonthlyRefillsTotal] = useState<number | null>(() => {
+    if (!isPreviewMode) return null;
+    const monthPrefix = getMonthStartIso().slice(0, 7);
+    const inMonth = initialRefillHistory.filter((item) => item.date.startsWith(monthPrefix)).length;
+    return inMonth > 0 ? inMonth : initialRefillHistory.length;
+  });
+
   const [loading, setLoading] = useState(!isPreviewMode);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(() =>
+    isPreviewMode ? new Date() : null
+  );
+
+  const [activityTab, setActivityTab] = useState<ActivityTab>("refills");
+  const [healthTab, setHealthTab] = useState<HealthTab>("departments");
+  const [forecastPulse, setForecastPulse] = useState(false);
+
+  const [registerMenuOpen, setRegisterMenuOpen] = useState(false);
+  const registerMenuRef = useRef<HTMLDivElement>(null);
+  const registerTriggerRef = useRef<HTMLButtonElement>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pulseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadDashboard = useCallback(async (isInitial: boolean) => {
     if (isPreviewMode) return;
@@ -177,30 +387,117 @@ export function DashboardPage({ printers, recargas, alertas }: DashboardPageProp
     }
     setError(null);
 
+    const monthStart = getMonthStartIso();
+    const today = new Date();
+    const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    const ninetyDaysAgo = new Date(today);
+    ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
+    const maintenanceStart = `${ninetyDaysAgo.getFullYear()}-${String(ninetyDaysAgo.getMonth() + 1).padStart(2, "0")}-${String(ninetyDaysAgo.getDate()).padStart(2, "0")}`;
+
     try {
-      const data = await fetchDashboardSummary(controller.signal);
-      if (!controller.signal.aborted) {
-        setSummary(data);
-      }
-    } catch (err) {
-      if (
-        controller.signal.aborted ||
-        (err instanceof DOMException && err.name === "AbortError")
-      ) {
+      const summaryPromise = fetchDashboardSummary(controller.signal);
+
+      if (!canRegister) {
+        const summaryRes = await Promise.allSettled([summaryPromise]);
+        if (controller.signal.aborted) return;
+        const first = summaryRes[0];
+        if (first.status === "fulfilled") {
+          setSummary(first.value);
+          setLastUpdated(new Date());
+        } else {
+          const reason = first.reason;
+          if (reason instanceof DOMException && reason.name === "AbortError") {
+            return;
+          }
+          const message =
+            reason instanceof ApiError && reason.detail.trim()
+              ? reason.detail
+              : "Não foi possível carregar os dados do dashboard.";
+          setError(message);
+        }
+        setMonthlyRefillsTotal(null);
         return;
       }
-      const message =
-        err instanceof ApiError && err.detail.trim()
-          ? err.detail
-          : "Não foi possível carregar os dados do dashboard.";
-      setError(message);
+
+      const [
+        summaryRes,
+        maintenanceInfoRes,
+        printersRes,
+        departmentsRes,
+        suppliesRes,
+        supplyTypesRes,
+        maintenanceHistoryRes,
+        refillHistoryRes,
+      ] = await Promise.allSettled([
+        summaryPromise,
+        listPrinterMaintenanceInfo(controller.signal),
+        listPrinters(undefined, controller.signal),
+        listDepartments(controller.signal),
+        listSupplies(controller.signal),
+        listSupplyTypes(controller.signal),
+        listMaintenanceHistory(
+          {
+            time_start: maintenanceStart,
+            time_end: todayIso,
+            limit: 10,
+            offset: 0,
+            order_by: "desc",
+          },
+          controller.signal
+        ),
+        listRefillHistory(
+          { time_start: monthStart, time_end: todayIso, limit: 100, offset: 0, order_by: "desc" },
+          controller.signal
+        ),
+      ]);
+
+      if (controller.signal.aborted) return;
+
+      if (summaryRes.status === "fulfilled") {
+        setSummary(summaryRes.value);
+        setLastUpdated(new Date());
+      } else {
+        const reason = summaryRes.reason;
+        if (reason instanceof DOMException && reason.name === "AbortError") {
+          return;
+        }
+        const message =
+          reason instanceof ApiError && reason.detail.trim()
+            ? reason.detail
+            : "Não foi possível carregar os dados do dashboard.";
+        setError(message);
+      }
+
+      if (maintenanceInfoRes.status === "fulfilled") {
+        setMaintenanceInfo(maintenanceInfoRes.value);
+      }
+      if (printersRes.status === "fulfilled") {
+        setApiPrinters(printersRes.value);
+      }
+      if (departmentsRes.status === "fulfilled") {
+        setDepartments(departmentsRes.value);
+      }
+      if (suppliesRes.status === "fulfilled") {
+        setSupplies(suppliesRes.value);
+      }
+      if (supplyTypesRes.status === "fulfilled") {
+        setSupplyTypes(supplyTypesRes.value);
+      }
+      if (maintenanceHistoryRes.status === "fulfilled") {
+        setMaintenanceHistory(maintenanceHistoryRes.value.historys);
+      }
+      if (refillHistoryRes.status === "fulfilled") {
+        setMonthlyRefillsTotal(refillHistoryRes.value.total);
+      } else {
+        setMonthlyRefillsTotal(null);
+      }
     } finally {
       if (!controller.signal.aborted) {
         setLoading(false);
         setRefreshing(false);
       }
     }
-  }, []);
+  }, [canRegister]);
 
   useEffect(() => {
     if (!isPreviewMode) {
@@ -211,8 +508,38 @@ export function DashboardPage({ printers, recargas, alertas }: DashboardPageProp
       if (previewTimerRef.current) {
         clearTimeout(previewTimerRef.current);
       }
+      if (pulseTimerRef.current) {
+        clearTimeout(pulseTimerRef.current);
+      }
     };
   }, [loadDashboard]);
+
+  useEffect(() => {
+    if (!registerMenuOpen) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setRegisterMenuOpen(false);
+        registerTriggerRef.current?.focus();
+      }
+    };
+
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        registerMenuRef.current &&
+        !registerMenuRef.current.contains(event.target as Node)
+      ) {
+        setRegisterMenuOpen(false);
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, [registerMenuOpen]);
 
   const handleRefresh = () => {
     if (isPreviewMode) {
@@ -222,89 +549,456 @@ export function DashboardPage({ printers, recargas, alertas }: DashboardPageProp
       setRefreshing(true);
       previewTimerRef.current = setTimeout(() => {
         setRefreshing(false);
+        setLastUpdated(new Date());
       }, 300);
       return;
     }
 
     void loadDashboard(!summary);
+    void refreshAlertsCount();
   };
 
-  const countPreviewStatus = (status: PrinterStatus) =>
-    printers.filter((p) => p.status === status).length;
+  const printerById = useMemo(() => {
+    const map = new Map<number, PrinterApi>();
+    for (const printer of apiPrinters) {
+      map.set(printer.id, printer);
+    }
+    return map;
+  }, [apiPrinters]);
 
-  const kpiItems: KpiItem[] = isPreviewMode
-    ? [
-        { key: "excelente", label: "Excelentes", value: countPreviewStatus("excelente"), tone: "ok" },
-        { key: "bom", label: "Bom", value: countPreviewStatus("bom"), tone: "info" },
-        { key: "ruim", label: "Ruim", value: countPreviewStatus("ruim"), tone: "warn" },
-        { key: "critico", label: "Crítico", value: countPreviewStatus("critico"), tone: "danger" },
-      ]
-    : summary && summary.printers_by_status.length > 0
-      ? summary.printers_by_status.map((item) => ({
-          key: String(item.status_id),
-          label: item.status,
-          value: item.count,
-          tone: getStatusTone(item.status),
-        }))
-      : summary
-        ? [
-            {
-              key: "total",
-              label: "Total de impressoras",
-              value: summary.total_printers,
-              tone: "neutral",
-            },
-          ]
-        : [];
+  const supplyById = useMemo(() => {
+    const map = new Map<number, Supply>();
+    for (const supply of supplies) {
+      map.set(supply.id, supply);
+    }
+    return map;
+  }, [supplies]);
 
-  const refillRows: RefillRow[] = isPreviewMode
-    ? recargas.slice(0, 5).map((r) => ({
-        id: r.id,
-        name: r.nome,
-        date: r.data,
-        supplyType: r.tipo,
-        supplyName: r.insumo,
-      }))
-    : (summary?.recent_refills ?? []).map((r) => ({
-        id: r.id,
-        name: r.printer_name,
-        date: formatDate(r.date),
-        supplyType: r.supply_type,
-        supplyName: r.supply_name,
-      }));
+  const supplyTypeNameById = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const st of supplyTypes) {
+      map.set(st.id, st.name);
+    }
+    return map;
+  }, [supplyTypes]);
 
-  const alertRows: AlertRow[] = isPreviewMode
-    ? alertas.slice(0, 4).map((a, idx) => ({
-        key: String(idx),
-        dotClass: getAlertDotClass(a.tipo),
-        text: a.texto,
-        date: a.tempo,
-      }))
-    : (summary?.recent_alerts ?? []).map((a) => {
-        const detail = a.description?.trim() ? a.description : a.alert_type;
+  const fleetStats = useMemo(() => {
+    let excellentCount = 0;
+    let infoCount = 0;
+    let warnCount = 0;
+    let dangerCount = 0;
+    let neutralCount = 0;
+
+    if (isPreviewMode) {
+      for (const printer of apiPrinters) {
+        const bucket = getStatusBucket(printer.status_id.name);
+        if (bucket === "ok") excellentCount += 1;
+        else if (bucket === "info") infoCount += 1;
+        else if (bucket === "warn") warnCount += 1;
+        else if (bucket === "danger") dangerCount += 1;
+        else neutralCount += 1;
+      }
+      if (apiPrinters.length === 0 && fallbackPrinters.length > 0) {
+        const countLegacy = (st: PrinterStatus) =>
+          fallbackPrinters.filter((p) => p.status === st).length;
+        excellentCount = countLegacy("excelente");
+        infoCount = countLegacy("bom");
+        warnCount = countLegacy("ruim");
+        dangerCount = countLegacy("critico");
+      }
+    } else if (summary && summary.printers_by_status.length > 0) {
+      for (const item of summary.printers_by_status) {
+        const bucket = getStatusBucket(item.status);
+        if (bucket === "ok") excellentCount += item.count;
+        else if (bucket === "info") infoCount += item.count;
+        else if (bucket === "warn") warnCount += item.count;
+        else if (bucket === "danger") dangerCount += item.count;
+        else neutralCount += item.count;
+      }
+    } else if (apiPrinters.length > 0) {
+      for (const printer of apiPrinters) {
+        const bucket = getStatusBucket(printer.status_id.name);
+        if (bucket === "ok") excellentCount += 1;
+        else if (bucket === "info") infoCount += 1;
+        else if (bucket === "warn") warnCount += 1;
+        else if (bucket === "danger") dangerCount += 1;
+        else neutralCount += 1;
+      }
+    }
+
+    const okCount = excellentCount + infoCount;
+    const computedTotal = okCount + warnCount + dangerCount + neutralCount;
+    const totalPrinters = isPreviewMode
+      ? computedTotal
+      : summary?.total_printers ?? computedTotal;
+    const operationalPct = totalPrinters > 0 ? Math.round((okCount / totalPrinters) * 100) : 0;
+    const okPct = totalPrinters > 0 ? (excellentCount / totalPrinters) * 100 : 0;
+    const infoPct = totalPrinters > 0 ? (infoCount / totalPrinters) * 100 : 0;
+    const warnPct = totalPrinters > 0 ? (warnCount / totalPrinters) * 100 : 0;
+    const dangerPct = totalPrinters > 0 ? (dangerCount / totalPrinters) * 100 : 0;
+
+    return {
+      totalPrinters,
+      okCount,
+      excellentCount,
+      infoCount,
+      warnCount,
+      dangerCount,
+      attentionCount: warnCount + dangerCount,
+      operationalPct,
+      okPct,
+      infoPct,
+      warnPct,
+      dangerPct,
+    };
+  }, [apiPrinters, fallbackPrinters, summary]);
+
+  const departmentsCount = useMemo(() => {
+    if (departments.length > 0) return departments.length;
+    const ids = new Set<number>();
+    for (const printer of apiPrinters) {
+      ids.add(printer.department_id.id);
+    }
+    return ids.size;
+  }, [departments.length, apiPrinters]);
+
+  const forecastItems = useMemo<ForecastRow[]>(() => {
+    return maintenanceInfo
+      .map((item) => {
+        const printer = printerById.get(item.printer_id);
+        const printerName = printer?.name ?? `Impressora #${item.printer_id}`;
+        const departmentName = item.department_id?.name ?? printer?.department_id.name ?? "—";
+        const refillDeadline = formatForecastDeadline(item.next_refill);
+        const refillDays = item.next_refill ? daysUntil(item.next_refill) : null;
+        const hasCleaningData = item.next_cleaning !== null || (item.cleaning_percentage ?? 0) > 0;
+        const cleaningPct = hasCleaningData ? Math.round(item.cleaning_percentage ?? 0) : null;
+
+        let deadlineLabel: string | null = refillDeadline?.label ?? null;
+        let deadlineTone: StatusTone = refillDeadline?.tone ?? "neutral";
+
+        if (cleaningPct !== null && cleaningPct >= 85 && (refillDays === null || refillDays > 1)) {
+          deadlineLabel = "Limpeza urgente";
+          deadlineTone = "danger";
+        } else if (!deadlineLabel && cleaningPct !== null) {
+          deadlineLabel = `Lixeira em ${cleaningPct}%`;
+          deadlineTone = cleaningPct >= 60 ? "warn" : "info";
+        }
+
+        let urgencyScore = 9999;
+        if (refillDays !== null) {
+          urgencyScore = Math.min(urgencyScore, refillDays);
+        }
+        if (cleaningPct !== null && cleaningPct >= 80) {
+          urgencyScore = Math.min(urgencyScore, 100 - cleaningPct - 10);
+        }
+        if (item.refill_percentage >= 80) {
+          urgencyScore = Math.min(urgencyScore, 100 - item.refill_percentage);
+        }
+
         return {
-          key: String(a.id),
-          dotClass: getAlertDotClass(a.alert_type),
-          text: `${a.printer_name}: ${detail}`,
-          date: formatDate(a.date),
+          printerId: item.printer_id,
+          printerName,
+          departmentName,
+          deadlineLabel,
+          deadlineTone,
+          cleaningPct,
+          urgencyScore,
+        };
+      })
+      .filter((row) => row.deadlineLabel !== null || row.cleaningPct !== null)
+      .sort((a, b) => a.urgencyScore - b.urgencyScore)
+      .slice(0, 5);
+  }, [maintenanceInfo, printerById]);
+
+  const dueForecastCount = useMemo(() => {
+    return maintenanceInfo.filter((item) => {
+      const days = item.next_refill ? daysUntil(item.next_refill) : null;
+      const refillDueSoon = days !== null && days <= 7;
+      const cleaningHigh = (item.cleaning_percentage ?? 0) >= 80;
+      const refillPctHigh = (item.refill_percentage ?? 0) >= 80;
+      return refillDueSoon || cleaningHigh || refillPctHigh;
+    }).length;
+  }, [maintenanceInfo]);
+
+  const refillRows = useMemo<ActivityRow[]>(() => {
+    if (isPreviewMode) {
+      return initialRefillHistory.slice(0, 5).map((item) => {
+        const printer = printerById.get(item.printer_id);
+        const supply = supplyById.get(item.supply_id);
+        const supplyTypeName = supply ? supplyTypeNameById.get(supply.supply_type_id) : undefined;
+        const badgeLabel =
+          supplyTypeName && supply
+            ? `${supplyTypeName} · ${supply.name}`
+            : supply?.name ?? item.event_type;
+
+        return {
+          key: `refill-${item.id}`,
+          printerName: printer?.name ?? `Impressora #${item.printer_id}`,
+          departmentName: printer?.department_id.name ?? "—",
+          date: formatDate(item.date),
+          badgeLabel,
+          badgeTone: "neutral",
         };
       });
+    }
+
+    return (summary?.recent_refills ?? []).slice(0, 5).map((item) => {
+      const printer = printerById.get(item.printer_id);
+      const badgeLabel =
+        item.supply_type && item.supply_name
+          ? `${item.supply_type} · ${item.supply_name}`
+          : item.supply_name || item.event_type;
+      return {
+        key: `refill-${item.id}`,
+        printerName: item.printer_name,
+        departmentName: printer?.department_id.name ?? "—",
+        date: formatDate(item.date),
+        badgeLabel,
+        badgeTone: "neutral",
+      };
+    });
+  }, [printerById, summary?.recent_refills, supplyById, supplyTypeNameById]);
+
+  const maintenanceRows = useMemo<ActivityRow[]>(() => {
+    return maintenanceHistory.slice(0, 5).map((item) => {
+      const printer = printerById.get(item.printer_id);
+      return {
+        key: `maint-${item.id}`,
+        printerName: printer?.name ?? `Impressora #${item.printer_id}`,
+        departmentName: printer?.department_id.name ?? "—",
+        date: formatDate(item.date),
+        badgeLabel: item.event_type,
+        badgeTone: getMaintenanceTone(item.event_type),
+      };
+    });
+  }, [maintenanceHistory, printerById]);
+
+  const alertRows = useMemo<AlertRow[]>(() => {
+    if (isPreviewMode) {
+      return initialAlertHistory.slice(0, 4).map((item) => {
+        const printer = printerById.get(item.printer_id);
+        const fallbackLabel = ALERT_DEFAULT_LABELS[normalizeKey(item.alert_type)] ?? item.alert_type;
+        return {
+          id: item.id,
+          printerName: printer?.name ?? `Impressora #${item.printer_id}`,
+          description: item.description?.trim() ? item.description : fallbackLabel,
+          dotClass: getAlertDotClass(item.alert_type),
+          relativeTime: formatRelativeTime(item.date),
+        };
+      });
+    }
+
+    return (summary?.recent_alerts ?? []).slice(0, 4).map((item) => {
+      const fallbackLabel = ALERT_DEFAULT_LABELS[normalizeKey(item.alert_type)] ?? item.alert_type;
+      return {
+        id: item.id,
+        printerName: item.printer_name,
+        description: item.description?.trim() ? item.description : fallbackLabel,
+        dotClass: getAlertDotClass(item.alert_type),
+        relativeTime: formatRelativeTime(item.date),
+      };
+    });
+  }, [printerById, summary?.recent_alerts]);
+
+  const departmentHealthRows = useMemo(() => {
+    const groups = new Map<
+      number,
+      { id: number; name: string; total: number; ok: number; info: number; warn: number; danger: number }
+    >();
+
+    for (const dept of departments) {
+      groups.set(dept.id, {
+        id: dept.id,
+        name: dept.name,
+        total: 0,
+        ok: 0,
+        info: 0,
+        warn: 0,
+        danger: 0,
+      });
+    }
+
+    for (const printer of apiPrinters) {
+      const existing = groups.get(printer.department_id.id) ?? {
+        id: printer.department_id.id,
+        name: printer.department_id.name,
+        total: 0,
+        ok: 0,
+        info: 0,
+        warn: 0,
+        danger: 0,
+      };
+      existing.total += 1;
+      const bucket = getStatusBucket(printer.status_id.name);
+      if (bucket === "ok") existing.ok += 1;
+      else if (bucket === "info") existing.info += 1;
+      else if (bucket === "warn") existing.warn += 1;
+      else if (bucket === "danger") existing.danger += 1;
+      groups.set(existing.id, existing);
+    }
+
+    return Array.from(groups.values())
+      .filter((g) => g.total > 0)
+      .sort((a, b) => b.danger + b.warn - (a.danger + a.warn) || b.total - a.total)
+      .slice(0, 6);
+  }, [apiPrinters, departments]);
+
+  const supplyUsageRows = useMemo(() => {
+    const counts = new Map<
+      number,
+      { id: number; name: string; subtitle: string; count: number }
+    >();
+
+    for (const printer of apiPrinters) {
+      const supply = supplyById.get(printer.supply_id.id);
+      const typeName = supply ? supplyTypeNameById.get(supply.supply_type_id) : undefined;
+      const subtitle = [typeName, supply?.brand].filter(Boolean).join(" · ");
+
+      const existing = counts.get(printer.supply_id.id) ?? {
+        id: printer.supply_id.id,
+        name: printer.supply_id.name,
+        subtitle,
+        count: 0,
+      };
+      existing.count += 1;
+      counts.set(existing.id, existing);
+    }
+
+    return Array.from(counts.values())
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+      .slice(0, 6);
+  }, [apiPrinters, supplyById, supplyTypeNameById]);
+
+  const monthlyRefillsValue = useMemo<number | string>(() => {
+    if (monthlyRefillsTotal !== null) return monthlyRefillsTotal;
+    return "—";
+  }, [monthlyRefillsTotal]);
+
+  const monthlyRefillsSubtext = useMemo(() => {
+    if (monthlyRefillsTotal !== null) {
+      return monthlyRefillsTotal === 1
+        ? "1 recarga no mês atual"
+        : `${monthlyRefillsTotal} recargas no mês atual`;
+    }
+    if (!canRegister) {
+      return "Disponível para membros";
+    }
+    return "Indisponível no momento";
+  }, [monthlyRefillsTotal, canRegister]);
 
   const isInitialLoading = !isPreviewMode && loading && !summary;
+  const activeActivityRows = activityTab === "refills" ? refillRows : maintenanceRows;
+  const maxSupplyCount = supplyUsageRows[0]?.count ?? 1;
+  const unreadRecentAlertsCount = alertRows.filter((alert) => !acknowledgedIds.has(alert.id)).length;
+  const unreadAlertsCount = Math.max(pendingCount, unreadRecentAlertsCount);
+
+  function handleForecastKpiClick() {
+    const target = document.getElementById("previsoes-widget");
+    if (!target) {
+      if (canRegister) {
+        navigateToPage("impressoras");
+      }
+      return;
+    }
+
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    setForecastPulse(false);
+    if (pulseTimerRef.current) {
+      clearTimeout(pulseTimerRef.current);
+    }
+    requestAnimationFrame(() => {
+      setForecastPulse(true);
+      pulseTimerRef.current = setTimeout(() => {
+        setForecastPulse(false);
+        pulseTimerRef.current = null;
+      }, 900);
+    });
+  }
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-end">
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={handleRefresh}
-          disabled={refreshing || isInitialLoading}
-        >
-          <RefreshCw className={cn("w-3.5 h-3.5", refreshing && "animate-spin")} />
-          <span>Atualizar</span>
-        </Button>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs text-[var(--text-muted)] tabular-nums">
+          {fleetStats.totalPrinters} impressora{fleetStats.totalPrinters === 1 ? "" : "s"} ·{" "}
+          {departmentsCount} departamento{departmentsCount === 1 ? "" : "s"}
+          {lastUpdated ? ` · Atualizado às ${formatTimeHHMM(lastUpdated)}` : ""}
+        </p>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={handleRefresh}
+            disabled={refreshing || isInitialLoading}
+          >
+            <RefreshCw className={cn("w-3.5 h-3.5", refreshing && "animate-spin")} aria-hidden="true" />
+            <span>Atualizar</span>
+          </Button>
+
+          {canRegister && (
+            <div ref={registerMenuRef} className="relative">
+              <Button
+                ref={registerTriggerRef}
+                type="button"
+                variant="primary"
+                size="sm"
+                aria-haspopup="menu"
+                aria-expanded={registerMenuOpen}
+                onClick={() => setRegisterMenuOpen((prev) => !prev)}
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Registrar</span>
+                <ChevronDown className="w-3.5 h-3.5 opacity-80" aria-hidden="true" />
+              </Button>
+
+              {registerMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Atalhos de registro"
+                  className="t-dropdown absolute right-0 mt-1.5 w-48 rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] p-1.5 shadow-sm z-30"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setRegisterMenuOpen(false);
+                      navigateToPage("recargas");
+                    }}
+                    className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                  >
+                    <Droplets className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Recarga</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setRegisterMenuOpen(false);
+                      navigateToPage("manutencoes");
+                    }}
+                    className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                  >
+                    <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Manutenção</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setRegisterMenuOpen(false);
+                      navigateToPage("impressoras");
+                    }}
+                    className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                  >
+                    <PrinterIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Nova impressora</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {isInitialLoading ? (
@@ -334,57 +1028,152 @@ export function DashboardPage({ printers, recargas, alertas }: DashboardPageProp
 
           {(isPreviewMode || summary) && (
             <>
-              <div className="grid grid-cols-4 max-md:grid-cols-2 gap-4">
-                {kpiItems.map((card) => (
-                  <KpiCard
-                    key={card.key}
-                    label={card.label}
-                    value={card.value}
-                    tone={card.tone}
-                  />
-                ))}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <KpiCard
+                  label="Saúde da frota"
+                  value={`${fleetStats.okCount}/${fleetStats.totalPrinters} OK`}
+                  tone="ok"
+                  subtext={`${fleetStats.operationalPct}% operacional`}
+                  onClick={canRegister ? () => navigateToPage("impressoras") : undefined}
+                  footer={
+                    <div
+                      className="h-1.5 rounded-full overflow-hidden flex gap-0.5 bg-[var(--bg-subtle)]"
+                      aria-hidden="true"
+                    >
+                      {fleetStats.okPct > 0 && (
+                        <div
+                          className="h-full rounded-full bg-[var(--status-ok)]"
+                          style={{ width: `${fleetStats.okPct}%` }}
+                        />
+                      )}
+                      {fleetStats.infoPct > 0 && (
+                        <div
+                          className="h-full rounded-full bg-[var(--status-info)]"
+                          style={{ width: `${fleetStats.infoPct}%` }}
+                        />
+                      )}
+                      {fleetStats.warnPct > 0 && (
+                        <div
+                          className="h-full rounded-full bg-[var(--status-warn)]"
+                          style={{ width: `${fleetStats.warnPct}%` }}
+                        />
+                      )}
+                      {fleetStats.dangerPct > 0 && (
+                        <div
+                          className="h-full rounded-full bg-[var(--status-danger)]"
+                          style={{ width: `${fleetStats.dangerPct}%` }}
+                        />
+                      )}
+                    </div>
+                  }
+                />
+
+                <KpiCard
+                  label="Atenção / Crítico"
+                  value={fleetStats.attentionCount}
+                  tone={fleetStats.attentionCount > 0 ? "danger" : "ok"}
+                  subtext={`${fleetStats.warnCount} ruim · ${fleetStats.dangerCount} crítico`}
+                  onClick={
+                    canRegister
+                      ? () => navigateToPage("impressoras", { query: { atencao: "1" } })
+                      : undefined
+                  }
+                />
+
+                <KpiCard
+                  label="Previsões (7 dias)"
+                  value={dueForecastCount}
+                  tone="warn"
+                  subtext={
+                    dueForecastCount === 0
+                      ? "Nenhuma urgência nos próximos 7 dias"
+                      : `${dueForecastCount} impressora${dueForecastCount === 1 ? "" : "s"} exige${dueForecastCount === 1 ? "" : "m"} atenção`
+                  }
+                  onClick={handleForecastKpiClick}
+                />
+
+                <KpiCard
+                  label="Recargas no mês"
+                  value={monthlyRefillsValue}
+                  tone="info"
+                  subtext={monthlyRefillsSubtext}
+                  onClick={canRegister ? () => navigateToPage("recargas") : undefined}
+                />
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr] gap-5">
+              <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr] gap-5 items-start">
                 <Card>
-                  <CardHeader>
-                    <CardTitle>Últimas recargas</CardTitle>
+                  <CardHeader className="py-0">
+                    <UnderlineTabs
+                      items={ACTIVITY_TABS}
+                      value={activityTab}
+                      onChange={setActivityTab}
+                      ariaLabel="Atividades recentes"
+                      size="sm"
+                      className="border-b-0"
+                    />
+                    {canRegister && (
+                      <CardAction>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            navigateToPage(
+                              activityTab === "refills" ? "recargas" : "manutencoes"
+                            )
+                          }
+                          className="t-press text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] px-1.5 py-1 rounded-md cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                        >
+                          Ver todas →
+                        </button>
+                      </CardAction>
+                    )}
                   </CardHeader>
                   <CardContent className="p-0">
-                    {refillRows.length === 0 ? (
-                      <EmptyState message="Nenhuma recarga registrada ainda." />
+                    {activeActivityRows.length === 0 ? (
+                      <EmptyState
+                        message={
+                          activityTab === "refills"
+                            ? "Nenhuma recarga registrada ainda."
+                            : "Nenhuma manutenção registrada ainda."
+                        }
+                      />
                     ) : (
                       <div className="overflow-x-auto">
                         <table className="w-full text-[13px] border-collapse">
                           <thead>
                             <tr className="text-xs font-medium text-[var(--text-muted)] border-b border-[var(--border)]">
-                              <th className="text-left py-2.5 px-5 font-medium">ID</th>
-                              <th className="text-left py-2.5 px-3 font-medium">Nome</th>
-                              <th className="text-left py-2.5 px-3 font-medium">Data</th>
-                              <th className="text-left py-2.5 px-3 font-medium">Tipo insumo</th>
-                              <th className="text-left py-2.5 px-5 font-medium">Insumo</th>
+                              <th className="text-left py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
+                                Impressora
+                              </th>
+                              <th className="text-left py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
+                                Data
+                              </th>
+                              <th className="text-right py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
+                                {activityTab === "refills" ? "Insumo" : "Tipo"}
+                              </th>
                             </tr>
                           </thead>
                           <tbody>
-                            {refillRows.map((r) => (
+                            {activeActivityRows.map((row) => (
                               <tr
-                                key={r.id}
+                                key={row.key}
                                 className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
                               >
-                                <td className="py-3 px-5 font-mono text-xs text-[var(--text-muted)] tabular-nums">
-                                  {r.id}
+                                <td className="py-2.5 px-3 first:pl-5 last:pr-5">
+                                  <div className="font-medium leading-[1.3] text-[var(--text-primary)]">
+                                    {row.printerName}
+                                  </div>
+                                  <div className="text-xs leading-[1.3] text-[var(--text-muted)] mt-0.5">
+                                    {row.departmentName}
+                                  </div>
                                 </td>
-                                <td className="py-3 px-3 font-medium text-[var(--text-primary)]">
-                                  {r.name}
+                                <td className="py-2.5 px-3 first:pl-5 last:pr-5 tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
+                                  {row.date}
                                 </td>
-                                <td className="py-3 px-3 tabular-nums text-[var(--text-secondary)]">
-                                  {r.date}
-                                </td>
-                                <td className="py-3 px-3 text-[var(--text-secondary)]">
-                                  {r.supplyType}
-                                </td>
-                                <td className="py-3 px-5 text-[var(--text-secondary)]">
-                                  {r.supplyName}
+                                <td className="py-2.5 px-3 first:pl-5 last:pr-5 text-right">
+                                  <Badge tone={row.badgeTone} dot>
+                                    {row.badgeLabel}
+                                  </Badge>
                                 </td>
                               </tr>
                             ))}
@@ -396,32 +1185,283 @@ export function DashboardPage({ printers, recargas, alertas }: DashboardPageProp
                 </Card>
 
                 <Card>
-                  <CardHeader>
-                    <CardTitle>Alertas recentes</CardTitle>
+                  <CardHeader className="py-3.5 px-5">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <CardTitle>Alertas recentes</CardTitle>
+                      {unreadAlertsCount > 0 && (
+                        <span className="font-mono tabular-nums text-[11px] font-medium px-1.5 py-[1px] rounded-md bg-[var(--status-danger-bg)] text-[var(--status-danger)]">
+                          {unreadAlertsCount}
+                        </span>
+                      )}
+                    </div>
+                    {canRegister && (
+                      <CardAction>
+                        <button
+                          type="button"
+                          onClick={() => navigateToPage("alertas")}
+                          className="t-press text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] px-1.5 py-1 rounded-md cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                        >
+                          Ver todos →
+                        </button>
+                      </CardAction>
+                    )}
                   </CardHeader>
-                  <CardContent>
+                  <CardContent className={alertRows.length === 0 ? "p-0" : "p-5"}>
                     {alertRows.length === 0 ? (
                       <EmptyState message="Nenhum alerta recente no momento." />
                     ) : (
                       <div className="divide-y divide-[var(--border-subtle)]">
-                        {alertRows.map((a) => (
-                          <div
-                            key={a.key}
-                            className="flex gap-3 py-3 first:pt-0 last:pb-0 items-start"
-                          >
-                            <span
-                              className={cn("w-2 h-2 rounded-full mt-1.5 shrink-0", a.dotClass)}
-                            />
-                            <div className="min-w-0">
-                              <div className="text-[13px] text-[var(--text-primary)] leading-snug">
-                                {a.text}
+                        {alertRows.map((alert) => {
+                          const isAcknowledged = acknowledgedIds.has(alert.id);
+                          return (
+                            <div
+                              key={alert.id}
+                              className={cn(
+                                "flex items-start justify-between gap-2.5 py-3 first:pt-0 last:pb-0 transition-opacity",
+                                isAcknowledged && "opacity-55"
+                              )}
+                            >
+                              <div className="flex items-start gap-2.5 min-w-0">
+                                <span
+                                  className={cn(
+                                    "w-2 h-2 rounded-full mt-1.5 shrink-0",
+                                    alert.dotClass
+                                  )}
+                                />
+                                <div className="min-w-0 text-[13px] leading-snug text-[var(--text-secondary)]">
+                                  <strong className="font-medium text-[var(--text-primary)]">
+                                    {alert.printerName}
+                                  </strong>{" "}
+                                  — {alert.description}
+                                </div>
                               </div>
-                              <div className="text-xs text-[var(--text-muted)] tabular-nums mt-0.5">
-                                {a.date}
+
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="text-[11px] text-[var(--text-muted)] tabular-nums whitespace-nowrap">
+                                  {alert.relativeTime}
+                                </span>
+                                {canRegister && !isAcknowledged && (
+                                  <button
+                                    type="button"
+                                    onClick={() => acknowledgeAlert(alert.id)}
+                                    aria-label={`Reconhecer alerta de ${alert.printerName}`}
+                                    title="Marcar visto"
+                                    className="t-press inline-flex items-center justify-center w-[26px] h-[26px] rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                                  >
+                                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                  </button>
+                                )}
                               </div>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+                <Card id="previsoes-widget" className={cn(forecastPulse && "t-focus-pulse")}>
+                  <CardHeader className="py-3.5 px-5">
+                    <CardTitle>Próximas previsões</CardTitle>
+                    <CardAction>
+                      <button
+                        type="button"
+                        onClick={() => navigateToPage("impressoras")}
+                        className="t-press text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] px-1.5 py-1 rounded-md cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                      >
+                        Ver frota →
+                      </button>
+                    </CardAction>
+                  </CardHeader>
+                  <CardContent className={forecastItems.length === 0 ? "p-0" : "p-5"}>
+                    {forecastItems.length === 0 ? (
+                      <EmptyState message="Nenhuma previsão de manutenção disponível." />
+                    ) : (
+                      <div className="divide-y divide-[var(--border-subtle)]">
+                        {forecastItems.map((item) => {
+                          const cleaningBarTone =
+                            (item.cleaningPct ?? 0) >= 85
+                              ? "bg-[var(--status-danger)]"
+                              : (item.cleaningPct ?? 0) >= 60
+                                ? "bg-[var(--status-warn)]"
+                                : "bg-[var(--status-ok)]";
+
+                          return (
+                            <button
+                              key={item.printerId}
+                              type="button"
+                              onClick={() => navigateToPage("impressoras")}
+                              className="t-press w-full flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0 text-left cursor-pointer hover:bg-[var(--bg-hover)]/60 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                            >
+                              <div className="min-w-0">
+                                <div className="text-[13px] font-medium leading-[1.3] text-[var(--text-primary)] truncate">
+                                  {item.printerName}
+                                </div>
+                                <div className="text-xs leading-[1.3] text-[var(--text-muted)] mt-0.5 truncate">
+                                  {item.departmentName}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0">
+                                {item.cleaningPct !== null && (
+                                  <div className="w-[92px] text-right">
+                                    <div className="text-[11px] text-[var(--text-muted)] tabular-nums mb-1">
+                                      Lixeira {item.cleaningPct}%
+                                    </div>
+                                    <div
+                                      className="h-1.5 w-full rounded-full overflow-hidden bg-[var(--bg-subtle)]"
+                                      aria-hidden="true"
+                                    >
+                                      <div
+                                        className={cn("h-full rounded-full", cleaningBarTone)}
+                                        style={{
+                                          width: `${Math.min(100, Math.max(0, item.cleaningPct))}%`,
+                                        }}
+                                      />
+                                    </div>
+                                  </div>
+                                )}
+                                {item.deadlineLabel && (
+                                  <Badge tone={item.deadlineTone}>{item.deadlineLabel}</Badge>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader className="py-0">
+                    <UnderlineTabs
+                      items={HEALTH_TABS}
+                      value={healthTab}
+                      onChange={setHealthTab}
+                      ariaLabel="Visão de saúde por departamento ou insumo"
+                      size="sm"
+                      className="border-b-0"
+                    />
+                  </CardHeader>
+                  <CardContent
+                    className={
+                      (healthTab === "departments"
+                        ? departmentHealthRows.length === 0
+                        : supplyUsageRows.length === 0)
+                        ? "p-0"
+                        : "p-5"
+                    }
+                  >
+                    {healthTab === "departments" ? (
+                      departmentHealthRows.length === 0 ? (
+                        <EmptyState message="Nenhum departamento com impressoras vinculadas." />
+                      ) : (
+                        <div className="space-y-4">
+                          {departmentHealthRows.map((dept) => {
+                            const okPct = (dept.ok / dept.total) * 100;
+                            const infoPct = (dept.info / dept.total) * 100;
+                            const warnPct = (dept.warn / dept.total) * 100;
+                            const dangerPct = (dept.danger / dept.total) * 100;
+                            const summaryParts: string[] = [];
+                            if (dept.danger > 0) summaryParts.push(`${dept.danger} crítico`);
+                            if (dept.warn > 0) summaryParts.push(`${dept.warn} ruim`);
+                            const statusSummary =
+                              summaryParts.length > 0 ? summaryParts.join(" · ") : "OK";
+
+                            return (
+                              <button
+                                key={dept.id}
+                                type="button"
+                                onClick={() =>
+                                  navigateToPage("impressoras", {
+                                    query: { departamento: String(dept.id) },
+                                  })
+                                }
+                                className="t-press w-full text-left hover:bg-[var(--bg-hover)] rounded-lg p-2 -mx-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                              >
+                                <div className="flex items-center justify-between gap-3 text-[13px] mb-1.5">
+                                  <span className="font-medium text-[var(--text-primary)] truncate">
+                                    {dept.name}{" "}
+                                    <span className="font-normal text-[var(--text-muted)] tabular-nums">
+                                      · {dept.total} imp.
+                                    </span>
+                                  </span>
+                                  <span className="text-xs text-[var(--text-muted)] tabular-nums shrink-0">
+                                    {statusSummary}
+                                  </span>
+                                </div>
+                                <div
+                                  className="h-1.5 w-full rounded-full overflow-hidden flex gap-0.5 bg-[var(--bg-subtle)]"
+                                  aria-hidden="true"
+                                >
+                                  {okPct > 0 && (
+                                    <div
+                                      className="h-full rounded-full bg-[var(--status-ok)]"
+                                      style={{ width: `${okPct}%` }}
+                                    />
+                                  )}
+                                  {infoPct > 0 && (
+                                    <div
+                                      className="h-full rounded-full bg-[var(--status-info)]"
+                                      style={{ width: `${infoPct}%` }}
+                                    />
+                                  )}
+                                  {warnPct > 0 && (
+                                    <div
+                                      className="h-full rounded-full bg-[var(--status-warn)]"
+                                      style={{ width: `${warnPct}%` }}
+                                    />
+                                  )}
+                                  {dangerPct > 0 && (
+                                    <div
+                                      className="h-full rounded-full bg-[var(--status-danger)]"
+                                      style={{ width: `${dangerPct}%` }}
+                                    />
+                                  )}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )
+                    ) : supplyUsageRows.length === 0 ? (
+                      <EmptyState message="Nenhum suprimento vinculado às impressoras." />
+                    ) : (
+                      <div className="space-y-4">
+                        {supplyUsageRows.map((supply) => {
+                          const widthPct = Math.round((supply.count / maxSupplyCount) * 100);
+                          return (
+                            <div key={supply.id}>
+                              <div className="flex items-center justify-between gap-3 text-[13px] mb-1.5">
+                                <div className="min-w-0">
+                                  <span className="font-medium text-[var(--text-primary)] truncate block">
+                                    {supply.name}
+                                  </span>
+                                  {supply.subtitle && (
+                                    <span className="text-xs text-[var(--text-muted)] truncate block">
+                                      {supply.subtitle}
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="text-xs text-[var(--text-muted)] tabular-nums shrink-0">
+                                  {supply.count} impressora{supply.count === 1 ? "" : "s"}
+                                </span>
+                              </div>
+                              <div
+                                className="h-1.5 w-full rounded-full overflow-hidden bg-[var(--bg-subtle)]"
+                                aria-hidden="true"
+                              >
+                                <div
+                                  className="h-full rounded-full bg-[var(--status-info)]"
+                                  style={{ width: `${widthPct}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </CardContent>

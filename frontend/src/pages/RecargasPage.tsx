@@ -2,7 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { isPreviewMode } from "../config/env";
 import { useAuth } from "../context/AuthContext";
-import { initialPrintersApi, initialRefillHistory, initialSupplies } from "../data/mockData";
+import {
+  initialPrintersApi,
+  initialRefillHistory,
+  initialSupplies,
+  initialSupplyTypes,
+} from "../data/mockData";
 import { cn } from "../lib/utils";
 import { ApiError } from "../services/api";
 import {
@@ -12,8 +17,14 @@ import {
   updateRefillHistory,
 } from "../services/history";
 import { listPrinters } from "../services/printers";
-import { listSupplies } from "../services/supplies";
-import type { PrinterApi, RefillHistory, RefillHistoryPayload, Supply } from "../types";
+import { listSupplies, listSupplyTypes } from "../services/supplies";
+import type {
+  PrinterApi,
+  RefillHistory,
+  RefillHistoryPayload,
+  Supply,
+  SupplyType,
+} from "../types";
 import { Badge } from "../components/ui/StatusBadge";
 import { Button } from "../components/ui/button";
 import {
@@ -72,12 +83,11 @@ function RefillsSkeleton() {
       <CardContent className="p-0">
         <div className="divide-y divide-[var(--border-subtle)]">
           {Array.from({ length: 5 }).map((_, idx) => (
-            <div key={idx} className="flex items-center gap-4 px-5 py-3.5">
-              <div className="h-3.5 w-8 rounded bg-[var(--bg-subtle)] animate-pulse" />
+            <div key={idx} className="flex items-center gap-4 px-4 py-3">
               <div className="h-4 w-36 rounded bg-[var(--bg-subtle)] animate-pulse" />
+              <div className="h-5 w-32 rounded-full bg-[var(--bg-subtle)] animate-pulse" />
               <div className="h-4 w-24 rounded bg-[var(--bg-subtle)] animate-pulse" />
-              <div className="h-5 w-20 rounded-full bg-[var(--bg-subtle)] animate-pulse" />
-              <div className="h-4 w-32 rounded bg-[var(--bg-subtle)] animate-pulse" />
+              <div className="h-4 w-20 rounded bg-[var(--bg-subtle)] animate-pulse" />
               <div className="h-4 flex-1 max-w-xs rounded bg-[var(--bg-subtle)] animate-pulse" />
             </div>
           ))}
@@ -214,7 +224,7 @@ function RefillFormModal({
       <Card className="t-panel-reveal w-full max-w-md bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
         <CardHeader className="flex-col items-start gap-1">
           <CardTitle id="refill-form-title">
-            {isEditing ? "Editar recarga" : "Registrar recarga"}
+            {isEditing ? "Editar recarga" : "Nova recarga"}
           </CardTitle>
           <CardDescription>
             {isEditing
@@ -349,7 +359,7 @@ function RefillFormModal({
                 htmlFor="refill-description"
                 className="block text-xs font-medium text-[var(--text-secondary)]"
               >
-                Descrição
+                Observação
               </label>
               <textarea
                 id="refill-description"
@@ -474,6 +484,9 @@ export function RecargasPage() {
   const [supplies, setSupplies] = useState<Supply[]>(() =>
     isPreviewMode ? initialSupplies : []
   );
+  const [supplyTypes, setSupplyTypes] = useState<SupplyType[]>(() =>
+    isPreviewMode ? initialSupplyTypes : []
+  );
 
   const [hasLoaded, setHasLoaded] = useState(isPreviewMode);
   const [loading, setLoading] = useState(!isPreviewMode);
@@ -483,6 +496,7 @@ export function RecargasPage() {
 
   const [searchTerm, setSearchTerm] = useState("");
   const [printerFilter, setPrinterFilter] = useState("all");
+  const [supplyFilter, setSupplyFilter] = useState("all");
   const [timeStart, setTimeStart] = useState(() => daysAgoIso(30));
   const [timeEnd, setTimeEnd] = useState(() => todayIso());
 
@@ -509,6 +523,13 @@ export function RecargasPage() {
     return PERIOD_PRESETS.find((preset) => timeStart === daysAgoIso(preset.days))?.key ?? null;
   }, [timeStart, timeEnd]);
 
+  const hasActiveFilters = Boolean(
+    searchTerm.trim() ||
+      printerFilter !== "all" ||
+      supplyFilter !== "all" ||
+      activePreset !== "30d"
+  );
+
   const loadReferences = useCallback(async () => {
     if (isPreviewMode) return;
 
@@ -517,13 +538,25 @@ export function RecargasPage() {
     refsAbortRef.current = controller;
 
     try {
-      const [printerList, supplyList] = await Promise.all([
+      const [printerRes, supplyRes, typeRes] = await Promise.allSettled([
         listPrinters(undefined, controller.signal),
         listSupplies(controller.signal),
+        listSupplyTypes(controller.signal),
       ]);
-      if (!controller.signal.aborted) {
-        setPrinters(printerList);
-        setSupplies(supplyList);
+      if (controller.signal.aborted) return;
+
+      if (printerRes.status === "fulfilled") {
+        setPrinters(printerRes.value);
+      }
+      if (supplyRes.status === "fulfilled") {
+        setSupplies(supplyRes.value);
+      }
+      if (typeRes.status === "fulfilled") {
+        setSupplyTypes(typeRes.value);
+      }
+
+      if (printerRes.status === "rejected" || supplyRes.status === "rejected") {
+        setNotice("Não foi possível carregar todas as referências de impressoras e insumos.");
       }
     } catch (err) {
       if (isAbortError(err, controller.signal)) return;
@@ -630,6 +663,14 @@ export function RecargasPage() {
     void loadHistory(!hasLoadedRef.current);
   };
 
+  const handleClearFilters = () => {
+    setSearchTerm("");
+    setPrinterFilter("all");
+    setSupplyFilter("all");
+    setTimeStart(daysAgoIso(30));
+    setTimeEnd(todayIso());
+  };
+
   const printerById = useMemo(
     () => new Map(printers.map((printer) => [printer.id, printer])),
     [printers]
@@ -640,35 +681,60 @@ export function RecargasPage() {
     [supplies]
   );
 
+  const supplyTypeById = useMemo(
+    () => new Map(supplyTypes.map((st) => [st.id, st.name])),
+    [supplyTypes]
+  );
+
   const scopedItems = useMemo(() => {
-    if (!isPreviewMode) return historyItems;
     if (invalidPeriod || incompletePeriod) return [];
 
     return historyItems
       .filter((item) => {
-        const itemDate = toDateInputValue(item.date);
-        if (itemDate < timeStart || itemDate > timeEnd) return false;
-        if (printerFilter !== "all" && item.printer_id !== Number(printerFilter)) return false;
+        if (isPreviewMode) {
+          const itemDate = toDateInputValue(item.date);
+          if (itemDate < timeStart || itemDate > timeEnd) return false;
+          if (printerFilter !== "all" && item.printer_id !== Number(printerFilter)) return false;
+        }
+        if (supplyFilter !== "all" && item.supply_id !== Number(supplyFilter)) return false;
         return true;
       })
-      .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
-  }, [historyItems, incompletePeriod, invalidPeriod, printerFilter, timeEnd, timeStart]);
+      .sort((a, b) =>
+        isPreviewMode ? b.date.localeCompare(a.date) || b.id - a.id : 0
+      );
+  }, [
+    historyItems,
+    incompletePeriod,
+    invalidPeriod,
+    printerFilter,
+    supplyFilter,
+    timeEnd,
+    timeStart,
+  ]);
 
   const filteredItems = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
     if (!term) return scopedItems;
 
     return scopedItems.filter((item) => {
-      const printerName = (printerById.get(item.printer_id)?.name ?? "").toLowerCase();
-      const supplyName = (supplyById.get(item.supply_id)?.name ?? "").toLowerCase();
+      const printer = printerById.get(item.printer_id);
+      const printerName = (printer?.name ?? "").toLowerCase();
+      const deptName = (printer?.department_id?.name ?? "").toLowerCase();
+      const supply = supplyById.get(item.supply_id);
+      const supplyName = (supply?.name ?? "").toLowerCase();
+      const supplyTypeName = supply
+        ? (supplyTypeById.get(supply.supply_type_id) ?? "").toLowerCase()
+        : "";
       return (
         printerName.includes(term) ||
+        deptName.includes(term) ||
         supplyName.includes(term) ||
+        supplyTypeName.includes(term) ||
         item.event_type.toLowerCase().includes(term) ||
         (item.description?.toLowerCase().includes(term) ?? false)
       );
     });
-  }, [printerById, scopedItems, searchTerm, supplyById]);
+  }, [printerById, scopedItems, searchTerm, supplyById, supplyTypeById]);
 
   const effectiveTotal = isPreviewMode ? scopedItems.length : totalRecords;
   const visibleCount = scopedItems.length;
@@ -711,14 +777,16 @@ export function RecargasPage() {
     setDeleteError(null);
   }
 
-  function notifyIfOutsideActiveFilter(printerId: number, date: string) {
+  function notifyIfOutsideActiveFilter(payload: RefillHistoryPayload) {
     const outOfPeriod =
-      !invalidPeriod && !incompletePeriod && (date < timeStart || date > timeEnd);
+      !invalidPeriod && !incompletePeriod && (payload.date < timeStart || payload.date > timeEnd);
     const selectedPrinterId = printerFilter !== "all" ? Number(printerFilter) : null;
-    const outOfPrinter = selectedPrinterId !== null && printerId !== selectedPrinterId;
-    if (outOfPeriod || outOfPrinter) {
+    const outOfPrinter = selectedPrinterId !== null && payload.printer_id !== selectedPrinterId;
+    const selectedSupplyId = supplyFilter !== "all" ? Number(supplyFilter) : null;
+    const outOfSupply = selectedSupplyId !== null && payload.supply_id !== selectedSupplyId;
+    if (outOfPeriod || outOfPrinter || outOfSupply) {
       setNotice(
-        "Recarga salva fora dos filtros ativos; ajuste o período ou a impressora para visualizá-la."
+        "Recarga salva fora dos filtros ativos; ajuste o período, a impressora ou o insumo para visualizá-la."
       );
     }
   }
@@ -737,7 +805,7 @@ export function RecargasPage() {
       }
       setFormOpen(false);
       setEditingRefill(null);
-      notifyIfOutsideActiveFilter(payload.printer_id, payload.date);
+      notifyIfOutsideActiveFilter(payload);
       return;
     }
 
@@ -750,7 +818,7 @@ export function RecargasPage() {
       }
       setFormOpen(false);
       setEditingRefill(null);
-      notifyIfOutsideActiveFilter(payload.printer_id, payload.date);
+      notifyIfOutsideActiveFilter(payload);
       void loadHistory(false);
     } catch (err) {
       if (err instanceof ApiError) {
@@ -812,17 +880,17 @@ export function RecargasPage() {
     if (searchTerm.trim()) {
       return `Nenhuma recarga encontrada para "${searchTerm.trim()}".`;
     }
-    if (printerFilter !== "all") {
-      return "Nenhuma recarga encontrada para esta impressora no período.";
+    if (hasActiveFilters) {
+      return "Nenhuma recarga encontrada para os filtros aplicados.";
     }
     return "Nenhuma recarga registrada no período.";
-  }, [printerFilter, searchTerm]);
+  }, [hasActiveFilters, searchTerm]);
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap items-center gap-2.5 flex-1">
-          <div className="relative flex-1 min-w-[200px] max-w-xs">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+          <div className="relative flex-1 min-w-[180px] sm:max-w-[220px]">
             <Search
               className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none"
               aria-hidden="true"
@@ -830,13 +898,13 @@ export function RecargasPage() {
             <Input
               value={searchTerm}
               onChange={(event) => setSearchTerm(event.target.value)}
-              placeholder="Buscar recarga..."
+              placeholder="Buscar por impressora ou insumo..."
               aria-label="Buscar recarga"
               className="pl-9"
             />
           </div>
 
-          <div className="w-full sm:w-52">
+          <div className="w-full sm:w-44">
             <NativeSelect
               aria-label="Filtrar por impressora"
               value={printerFilter}
@@ -851,21 +919,47 @@ export function RecargasPage() {
             </NativeSelect>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <div className="flex items-center gap-1" role="group" aria-label="Atalhos de período">
+          <div className="w-full sm:w-44">
+            <NativeSelect
+              aria-label="Filtrar por insumo"
+              value={supplyFilter}
+              onChange={(event) => setSupplyFilter(event.target.value)}
+            >
+              <option value="all">Todos os insumos</option>
+              {supplies.map((supply) => {
+                const typeName = supplyTypeById.get(supply.supply_type_id);
+                return (
+                  <option key={supply.id} value={String(supply.id)}>
+                    {typeName ? `${typeName} · ${supply.name}` : supply.name}
+                  </option>
+                );
+              })}
+            </NativeSelect>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="group"
+              aria-label="Atalhos de período"
+              className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)]"
+            >
               {PERIOD_PRESETS.map((preset) => {
                 const isActive = activePreset === preset.key;
                 return (
-                  <Button
+                  <button
                     key={preset.key}
                     type="button"
-                    size="sm"
-                    variant={isActive ? "primary" : "secondary"}
                     aria-pressed={isActive}
                     onClick={() => applyPreset(preset.days)}
+                    className={cn(
+                      "t-press h-8 px-2.5 rounded-md text-xs font-medium tabular-nums cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
+                      isActive
+                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border)]"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent"
+                    )}
                   >
                     {preset.label}
-                  </Button>
+                  </button>
                 );
               })}
             </div>
@@ -876,7 +970,7 @@ export function RecargasPage() {
                 aria-label="Data inicial"
                 value={timeStart}
                 onChange={(event) => setTimeStart(event.target.value)}
-                className="w-[140px] tabular-nums"
+                className="w-36 tabular-nums"
               />
               <span className="text-xs text-[var(--text-muted)]" aria-hidden="true">
                 até
@@ -886,7 +980,7 @@ export function RecargasPage() {
                 aria-label="Data final"
                 value={timeEnd}
                 onChange={(event) => setTimeEnd(event.target.value)}
-                className="w-[140px] tabular-nums"
+                className="w-36 tabular-nums"
               />
             </div>
           </div>
@@ -896,17 +990,21 @@ export function RecargasPage() {
           <Button
             type="button"
             variant="secondary"
+            size="sm"
             onClick={handleRefresh}
             disabled={refreshing || isInitialLoading}
           >
-            <RefreshCw className={cn("w-4 h-4", refreshing && "animate-spin")} aria-hidden="true" />
+            <RefreshCw
+              className={cn("w-3.5 h-3.5", refreshing && "animate-spin")}
+              aria-hidden="true"
+            />
             <span>Atualizar</span>
           </Button>
 
           {canManage && (
             <Button type="button" variant="primary" onClick={openCreateModal}>
               <Plus className="w-4 h-4" aria-hidden="true" />
-              <span>Registrar recarga</span>
+              <span>Nova recarga</span>
             </Button>
           )}
         </div>
@@ -967,63 +1065,133 @@ export function RecargasPage() {
               <Card>
                 <CardContent className="p-0">
                   {filteredItems.length === 0 ? (
-                    <EmptyState message={emptyMessage} />
+                    <EmptyState
+                      message={emptyMessage}
+                      description={
+                        hasActiveFilters
+                          ? "Ajuste a busca, os filtros selecionados ou amplie o período."
+                          : canManage
+                            ? "Use o botão Nova recarga para registrar a primeira movimentação."
+                            : undefined
+                      }
+                      action={
+                        hasActiveFilters ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={handleClearFilters}
+                          >
+                            Limpar filtros
+                          </Button>
+                        ) : undefined
+                      }
+                    />
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-[13px] border-collapse">
                         <thead>
                           <tr className="text-xs font-medium text-[var(--text-muted)] border-b border-[var(--border)]">
-                            <th className="text-left py-2.5 px-5 font-medium w-20">ID</th>
-                            <th className="text-left py-2.5 px-3 font-medium">Impressora</th>
-                            <th className="text-left py-2.5 px-3 font-medium">Data</th>
-                            <th className="text-left py-2.5 px-3 font-medium">Evento</th>
-                            <th className="text-left py-2.5 px-3 font-medium">Suprimento</th>
-                            <th className="text-left py-2.5 px-3 font-medium">Descrição</th>
+                            <th className="text-left py-2.5 pl-5 pr-3 font-medium whitespace-nowrap">
+                              Impressora
+                            </th>
+                            <th className="text-left py-2.5 px-3 font-medium whitespace-nowrap">
+                              Insumo
+                            </th>
+                            <th className="text-left py-2.5 px-3 font-medium whitespace-nowrap">
+                              Tipo de evento
+                            </th>
+                            <th className="text-left py-2.5 px-3 font-medium whitespace-nowrap w-32">
+                              Data
+                            </th>
+                            <th
+                              className={cn(
+                                "text-left py-2.5 font-medium whitespace-nowrap",
+                                canManage ? "px-3" : "pl-3 pr-5"
+                              )}
+                            >
+                              Observação
+                            </th>
                             {canManage && (
-                              <th className="text-right py-2.5 px-5 font-medium w-28">Ações</th>
+                              <th className="text-right py-2.5 pl-3 pr-5 font-medium whitespace-nowrap w-24">
+                                Ações
+                              </th>
                             )}
                           </tr>
                         </thead>
                         <tbody>
                           {filteredItems.map((item) => {
-                            const printerName =
-                              printerById.get(item.printer_id)?.name ??
-                              `Impressora #${item.printer_id}`;
-                            const supplyName =
-                              supplyById.get(item.supply_id)?.name ??
-                              `Suprimento #${item.supply_id}`;
+                            const printer = printerById.get(item.printer_id);
+                            const printerName = printer?.name ?? `Impressora #${item.printer_id}`;
+                            const departmentName = printer?.department_id?.name;
+                            const supply = supplyById.get(item.supply_id);
+                            const supplyName = supply?.name ?? `Suprimento #${item.supply_id}`;
+                            const supplyTypeName = supply
+                              ? supplyTypeById.get(supply.supply_type_id)
+                              : undefined;
+                            const supplyLabel = supplyTypeName
+                              ? `${supplyTypeName} · ${supplyName}`
+                              : supplyName;
+                            const isColoredSupply = /color|ciano|cyan|magenta|amarelo|yellow/i.test(
+                              supplyLabel
+                            );
+                            const observation = item.description?.trim();
 
                             return (
                               <tr
                                 key={item.id}
                                 className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
                               >
-                                <td className="py-3 px-5 font-mono text-xs text-[var(--text-muted)] tabular-nums">
-                                  {item.id}
+                                <td className="py-2.5 pl-5 pr-3 align-middle">
+                                  <div className="font-medium text-[var(--text-primary)]">
+                                    {printerName}
+                                  </div>
+                                  {departmentName && (
+                                    <div className="text-xs text-[var(--text-muted)]">
+                                      {departmentName}
+                                    </div>
+                                  )}
                                 </td>
-                                <td className="py-3 px-3 font-medium text-[var(--text-primary)]">
-                                  {printerName}
+                                <td className="py-2.5 px-3 align-middle whitespace-nowrap">
+                                  <Badge tone="neutral">
+                                    <span
+                                      className={cn(
+                                        "w-1.5 h-1.5 rounded-full shrink-0",
+                                        isColoredSupply
+                                          ? "bg-[var(--status-info)]"
+                                          : "bg-[var(--text-muted)]"
+                                      )}
+                                      aria-hidden="true"
+                                    />
+                                    {supplyLabel}
+                                  </Badge>
                                 </td>
-                                <td className="py-3 px-3 text-[var(--text-secondary)] tabular-nums whitespace-nowrap">
+                                <td className="py-2.5 px-3 align-middle text-xs text-[var(--text-secondary)] whitespace-nowrap">
+                                  {item.event_type}
+                                </td>
+                                <td className="py-2.5 px-3 align-middle text-[var(--text-secondary)] tabular-nums whitespace-nowrap">
                                   {formatDateBr(item.date)}
                                 </td>
-                                <td className="py-3 px-3">
-                                  <Badge tone="neutral">{item.event_type}</Badge>
-                                </td>
-                                <td className="py-3 px-3 text-[var(--text-secondary)]">
-                                  {supplyName}
-                                </td>
-                                <td className="py-3 px-3 text-[var(--text-secondary)]">
-                                  {item.description?.trim() || "—"}
+                                <td
+                                  className={cn(
+                                    "py-2.5 align-middle",
+                                    canManage ? "px-3" : "pl-3 pr-5",
+                                    observation
+                                      ? "text-[var(--text-secondary)]"
+                                      : "text-[var(--text-muted)]"
+                                  )}
+                                >
+                                  {observation || "—"}
                                 </td>
                                 {canManage && (
-                                  <td className="py-3 px-5">
+                                  <td className="py-2.5 pl-3 pr-5 align-middle">
                                     <div className="flex items-center justify-end gap-1">
                                       <Button
                                         type="button"
                                         variant="ghost"
                                         size="icon-sm"
-                                        aria-label={`Editar recarga ${item.id} de ${printerName}`}
+                                        className="size-8"
+                                        aria-label={`Editar recarga de ${printerName} em ${formatDateBr(item.date)}`}
                                         title="Editar"
                                         onClick={() => openEditModal(item)}
                                       >
@@ -1033,9 +1201,9 @@ export function RecargasPage() {
                                         type="button"
                                         variant="ghost"
                                         size="icon-sm"
-                                        aria-label={`Excluir recarga ${item.id} de ${printerName}`}
+                                        className="size-8 hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+                                        aria-label={`Excluir recarga de ${printerName} em ${formatDateBr(item.date)}`}
                                         title="Excluir"
-                                        className="hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
                                         onClick={() => openDeleteModal(item)}
                                       >
                                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1053,9 +1221,9 @@ export function RecargasPage() {
                 </CardContent>
               </Card>
 
-              {effectiveTotal > visibleCount && (
+              {!isPreviewMode && totalRecords > historyItems.length && (
                 <p className="px-1 text-xs text-[var(--text-muted)] tabular-nums">
-                  {`Exibindo ${visibleCount} de ${effectiveTotal} registros no período`}
+                  {`Exibindo ${historyItems.length} de ${totalRecords} registros carregados no período`}
                 </p>
               )}
             </div>
