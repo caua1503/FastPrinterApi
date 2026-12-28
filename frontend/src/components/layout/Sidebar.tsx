@@ -27,24 +27,25 @@ const navItems: NavItemConfig[] = [
   { key: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { key: "impressoras", label: "Impressoras", icon: Printer },
   { key: "manutencoes", label: "Manutenções", icon: Wrench },
-  { key: "recargas", label: "Histórico Recargas", icon: History },
-  { key: "alertas", label: "Alertas/Notificações", icon: Bell },
+  { key: "recargas", label: "Recargas", icon: History },
+  { key: "alertas", label: "Alertas", icon: Bell },
   { key: "relatorios", label: "Relatórios", icon: BarChart3 },
   { key: "configuracoes", label: "Configurações", icon: Settings },
 ];
 
 export function Sidebar({ activePage, onSelectPage }: SidebarProps) {
   return (
-    <aside className="w-[230px] max-md:w-[70px] bg-[#1c2b6b] text-white flex flex-col shrink-0 py-5 transition-all select-none">
-      {/* Brand */}
-      <div className="font-bold text-[15px] leading-tight px-5 pb-5 border-b border-white/10 mb-3.5 max-md:hidden">
-        Sistema de
-        <br />
-        Impressoras
+    <aside className="w-[224px] max-md:w-[68px] bg-[var(--bg-surface)] border-r border-[var(--border)] flex flex-col shrink-0 select-none">
+      <div className="h-14 flex items-center gap-2.5 px-4 max-md:justify-center max-md:px-0 border-b border-[var(--border)] shrink-0">
+        <span className="w-7 h-7 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] flex items-center justify-center shrink-0">
+          <Printer className="w-4 h-4" />
+        </span>
+        <span className="text-sm font-semibold tracking-tight text-[var(--text-primary)] truncate max-md:hidden">
+          FastPrinter
+        </span>
       </div>
 
-      {/* Navegação */}
-      <nav className="flex-1 flex flex-col gap-1 px-2.5">
+      <nav aria-label="Navegação principal" className="flex-1 flex flex-col gap-0.5 p-2.5">
         {navItems.map((item) => {
           const isActive = activePage === item.key;
           const Icon = item.icon;
@@ -52,20 +53,18 @@ export function Sidebar({ activePage, onSelectPage }: SidebarProps) {
           return (
             <button
               key={item.key}
+              type="button"
               onClick={() => onSelectPage(item.key)}
+              aria-label={item.label}
+              title={item.label}
+              aria-current={isActive ? "page" : undefined}
               className={cn(
-                "flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-[13.5px] transition-colors w-full text-left max-md:justify-center cursor-pointer",
+                "t-press flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] w-full text-left max-md:justify-center max-md:px-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
                 isActive
-                  ? "bg-white text-[#1c2b6b] font-semibold shadow-sm"
-                  : "text-white/80 hover:bg-white/10 hover:text-white"
+                  ? "bg-[var(--bg-active)] text-[var(--text-primary)] font-medium"
+                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               )}
             >
-              <span
-                className={cn(
-                  "w-[3px] h-3.5 rounded-sm shrink-0 transition-colors max-md:hidden",
-                  isActive ? "bg-[#1c2b6b]" : "bg-white/30"
-                )}
-              />
               <Icon className="w-4 h-4 shrink-0" />
               <span className="truncate max-md:hidden">{item.label}</span>
             </button>
@@ -73,14 +72,16 @@ export function Sidebar({ activePage, onSelectPage }: SidebarProps) {
         })}
       </nav>
 
-      {/* Logout */}
-      <div className="px-2.5 pt-3 border-t border-white/10 mt-2.5">
+      <div className="p-2.5 border-t border-[var(--border)]">
         <button
+          type="button"
           onClick={() => alert("Sessão finalizada")}
-          className="flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-[12.5px] text-white/60 hover:bg-white/10 hover:text-white transition-colors w-full text-left max-md:justify-center cursor-pointer"
+          aria-label="Sair"
+          title="Sair"
+          className="t-press flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] w-full text-left max-md:justify-center max-md:px-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
         >
           <LogOut className="w-4 h-4 shrink-0" />
-          <span className="truncate max-md:hidden">Sair / Logout</span>
+          <span className="truncate max-md:hidden">Sair</span>
         </button>
       </div>
     </aside>

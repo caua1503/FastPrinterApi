@@ -1,5 +1,6 @@
-import React from "react";
 import type { Printer, Recarga, Manutencao, PrinterStatus } from "../types";
+import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
+import { KpiCard } from "../components/ui/KpiCard";
 import { StatusBadge } from "../components/ui/StatusBadge";
 
 interface RelatoriosPageProps {
@@ -22,53 +23,44 @@ export function RelatoriosPage({ printers, recargas, manutencoes }: RelatoriosPa
 
   return (
     <div className="space-y-6 max-w-4xl">
-      {/* Linha de KPIs */}
       <div className="grid grid-cols-3 max-md:grid-cols-1 gap-4">
-        {kpis.map((kpi, idx) => (
-          <div
-            key={idx}
-            className="bg-white border border-[#e3e7f0] rounded-[14px] p-5 shadow-[0_1px_3px_rgba(20,30,70,0.06)]"
-          >
-            <div className="text-[11.5px] text-slate-500 uppercase tracking-wider font-semibold mb-2">
-              {kpi.label}
-            </div>
-            <div className="text-3xl font-bold text-[#16224f]">{kpi.value}</div>
-          </div>
+        {kpis.map((kpi) => (
+          <KpiCard key={kpi.label} label={kpi.label} value={kpi.value} />
         ))}
       </div>
 
-      {/* Tabela de Resumo por Status */}
-      <div className="bg-white border border-[#e3e7f0] rounded-[14px] p-5 shadow-[0_1px_3px_rgba(20,30,70,0.06)]">
-        <h2 className="text-[15px] font-bold text-[#16224f] text-center mb-4 tracking-wide uppercase">
-          Resumo por Status
-        </h2>
-        <div className="overflow-x-auto">
-          <table className="w-full text-[13px] border-collapse">
-            <thead>
-              <tr className="border-b-2 border-[#e3e7f0]">
-                <th className="text-left py-2.5 px-3 text-slate-500 font-semibold text-[11.5px] uppercase tracking-wider">
-                  Status
-                </th>
-                <th className="text-left py-2.5 px-3 text-slate-500 font-semibold text-[11.5px] uppercase tracking-wider">
-                  Quantidade
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {statuses.map((status) => (
-                <tr key={status} className="border-b border-[#e3e7f0] hover:bg-[#fafbfd] transition-colors">
-                  <td className="py-2.5 px-3">
-                    <StatusBadge status={status} />
-                  </td>
-                  <td className="py-2.5 px-3 text-slate-800 font-medium">
-                    {countStatus(status)}
-                  </td>
+      <Card>
+        <CardHeader>
+          <CardTitle>Resumo por status</CardTitle>
+        </CardHeader>
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full text-[13px] border-collapse">
+              <thead>
+                <tr className="border-b border-[var(--border)] text-xs font-medium text-[var(--text-muted)]">
+                  <th className="text-left py-2.5 px-5 font-medium">Status</th>
+                  <th className="text-left py-2.5 px-5 font-medium">Quantidade</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+              </thead>
+              <tbody>
+                {statuses.map((status) => (
+                  <tr
+                    key={status}
+                    className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
+                  >
+                    <td className="py-2.5 px-5">
+                      <StatusBadge status={status} />
+                    </td>
+                    <td className="py-2.5 px-5 tabular-nums font-medium text-[var(--text-primary)]">
+                      {countStatus(status)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }
