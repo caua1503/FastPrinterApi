@@ -1,10 +1,17 @@
-from datetime import date
+from datetime import date, timedelta
 from http import HTTPStatus
 
 import pytest
+from sqlalchemy import select
 
+from app.models.history_model import AlertHistory, PrinterTrashHistory, RefillHistory
 from app.models.maintenance_model import PrinterMaintenanceInfo
 from app.models.printer_model import Printer
+from app.services.maintenance_service import get_all_printers_maintenance_info
+
+EXPECTED_ZERO_PCT = 0.0
+EXPECTED_FULL_TRASH_PCT = 100.0
+EXPECTED_HALF_PCT = 50.0
 
 
 @pytest.mark.asyncio
@@ -16,11 +23,13 @@ async def test_get_printer_maintenance_info_admin(client, printer: Printer, admi
     )
     assert response.status_code == HTTPStatus.OK
     data = response.json()
-    assert data["id"] == printer.id
-    assert "percentage" in data
-    assert "next_recharge" in data
-    assert "trash_cleaning_next_time" in data
-    assert "trash_cleaning_percentage" in data
+    assert data == {
+        "id": printer.id,
+        "next_recharge": None,
+        "percentage": EXPECTED_ZERO_PCT,
+        "trash_cleaning_next_time": None,
+        "trash_cleaning_percentage": EXPECTED_ZERO_PCT,
+    }
 
 
 @pytest.mark.asyncio
@@ -32,11 +41,103 @@ async def test_get_printer_maintenance_info_service(client, printer: Printer, me
     )
     assert response.status_code == HTTPStatus.OK
     data = response.json()
-    assert data["id"] == printer.id
-    assert "percentage" in data
-    assert "next_recharge" in data
-    assert "trash_cleaning_next_time" in data
-    assert "trash_cleaning_percentage" in data
+    assert data == {
+        "id": printer.id,
+        "next_recharge": None,
+        "percentage": EXPECTED_ZERO_PCT,
+        "trash_cleaning_next_time": None,
+        "trash_cleaning_percentage": EXPECTED_ZERO_PCT,
+    }
+
+
+@pytest.mark.asyncio
+async def test_get_printer_maintenance_info_with_sufficient_history(
+    client, session, printer: Printer, admin_token, member_token
+):
+    today = date.today()
+    session.add_all([
+        RefillHistory(
+            printer_id=printer.id,
+            date=today - timedelta(days=20),
+            event_type="Refill",
+            supply_id=printer.supply_id,
+            description="Refill 1",
+        ),
+        RefillHistory(
+            printer_id=printer.id,
+            date=today - timedelta(days=10),
+            event_type="Refill",
+            supply_id=printer.supply_id,
+            description="Refill 2",
+        ),
+        PrinterTrashHistory(
+            printer_id=printer.id,
+            date=today - timedelta(days=20),
+            description="Trash 1",
+        ),
+        PrinterTrashHistory(
+            printer_id=printer.id,
+            date=today - timedelta(days=10),
+            description="Trash 2",
+        ),
+    ])
+    await session.commit()
+
+    expected_next_date = today.isoformat()
+    for path, token in (
+        (f"/api/v1/core/current/info/printer/{printer.id}", admin_token),
+        (f"/api/v1/core/info/printer/{printer.id}", member_token),
+    ):
+        response = client.get(
+            path,
+            params={"limit": 10, "offset": 0},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == HTTPStatus.OK
+        data = response.json()
+        assert data["id"] == printer.id
+        assert data["next_recharge"] == expected_next_date
+        assert date.fromisoformat(data["next_recharge"]) == today
+        assert isinstance(data["percentage"], float)
+        assert data["percentage"] == EXPECTED_ZERO_PCT
+        assert data["trash_cleaning_next_time"] == expected_next_date
+        assert date.fromisoformat(data["trash_cleaning_next_time"]) == today
+        assert isinstance(data["trash_cleaning_percentage"], float)
+        assert data["trash_cleaning_percentage"] == EXPECTED_FULL_TRASH_PCT
+
+
+@pytest.mark.asyncio
+async def test_get_all_printers_maintenance_info_deduplicates_alert(session, printer: Printer):
+    today = date.today()
+    session.add_all([
+        PrinterTrashHistory(
+            printer_id=printer.id,
+            date=today - timedelta(days=20),
+            description="Trash 1",
+        ),
+        PrinterTrashHistory(
+            printer_id=printer.id,
+            date=today - timedelta(days=10),
+            description="Trash 2",
+        ),
+    ])
+    await session.commit()
+
+    first = await get_all_printers_maintenance_info(session)
+    second = await get_all_printers_maintenance_info(session)
+
+    assert first.updated == 1
+    assert second.updated == 1
+
+    alerts = (
+        await session.scalars(
+            select(AlertHistory).where(
+                AlertHistory.printer_id == printer.id,
+                AlertHistory.alert_type == "limpeza_urgente",
+            )
+        )
+    ).all()
+    assert len(alerts) == 1
 
 
 @pytest.mark.asyncio

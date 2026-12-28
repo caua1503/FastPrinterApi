@@ -125,9 +125,7 @@ function AppShell() {
                   />
                 )}
 
-                {activePage === "impressoras" && (
-                  <ImpressorasPage printers={printers} />
-                )}
+                {activePage === "impressoras" && <ImpressorasPage />}
 
                 {activePage === "departamentos" && <DepartamentosPage />}
 

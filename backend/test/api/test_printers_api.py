@@ -1,8 +1,11 @@
+from datetime import date
 from http import HTTPStatus
 
 import pytest
 
-from app.models import Printer
+from app.models import Printer, PrinterMaintenanceInfo
+
+NONEXISTENT_ID = 99999
 
 
 @pytest.mark.asyncio
@@ -242,3 +245,71 @@ async def test_get_printers_by_multiple_filters(client, printer: Printer, member
     assert printer_json["department_id"]["id"] == printer.department_id
     assert printer_json["supply_id"]["id"] == printer.supply_id
     assert printer_json["status_id"]["id"] == printer.status_id
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("fk_field", "expected_detail"),
+    [
+        ("department_id", "Department not found"),
+        ("status_id", "Status not found"),
+        ("supply_id", "Supply not found"),
+    ],
+)
+async def test_create_printer_with_nonexistent_fk_returns_404(
+    client, printer: Printer, member_token, fk_field, expected_detail
+):
+    data = {
+        "name": "Printer FK",
+        "brand": "Brand 1",
+        "model": "Model 1",
+        "ip": "192.168.1.99",
+        "department_id": printer.department_id,
+        "supply_id": printer.supply_id,
+        "status_id": printer.status_id,
+        "description": "Description 1",
+    }
+    data[fk_field] = NONEXISTENT_ID
+    response = client.post("/api/v1/printer/", json=data, headers={"Authorization": f"Bearer {member_token}"})
+    assert response.status_code == HTTPStatus.NOT_FOUND
+    assert response.json()["detail"] == expected_detail
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("fk_field", "expected_detail"),
+    [
+        ("department_id", "Department not found"),
+        ("status_id", "Status not found"),
+        ("supply_id", "Supply not found"),
+    ],
+)
+async def test_update_printer_with_nonexistent_fk_returns_404(
+    client, printer: Printer, member_token, fk_field, expected_detail
+):
+    response = client.put(
+        f"/api/v1/printer/{printer.id}",
+        json={fk_field: NONEXISTENT_ID},
+        headers={"Authorization": f"Bearer {member_token}"},
+    )
+    assert response.status_code == HTTPStatus.NOT_FOUND
+    assert response.json()["detail"] == expected_detail
+
+
+@pytest.mark.asyncio
+async def test_delete_printer_with_linked_history_returns_409(client, session, printer: Printer, member_token):
+    session.add(
+        PrinterMaintenanceInfo(
+            printer_id=printer.id,
+            last_update=date.today(),
+            next_refill=None,
+            next_cleaning=None,
+            refill_percentage=0.0,
+            cleaning_percentage=0.0,
+        )
+    )
+    await session.commit()
+
+    response = client.delete(f"/api/v1/printer/{printer.id}", headers={"Authorization": f"Bearer {member_token}"})
+    assert response.status_code == HTTPStatus.CONFLICT
+    assert response.json()["detail"] == "Printer has linked history records and cannot be deleted"
