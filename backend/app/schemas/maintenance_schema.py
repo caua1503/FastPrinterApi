@@ -24,3 +24,15 @@ class ListPrinterMaintenanceInfoSchema(BaseModel):
     total: int
     count: int
     list: list[PrinterMaintenanceInfoSchemaDB]
+
+
+class PrinterMaintenanceForecastSchema(BaseModel):
+    id: int
+    next_recharge: Optional[date] = None
+    percentage: float
+    trash_cleaning_next_time: Optional[date] = None
+    trash_cleaning_percentage: float
+
+
+class MaintenanceBatchUpdateSchema(BaseModel):
+    updated: int

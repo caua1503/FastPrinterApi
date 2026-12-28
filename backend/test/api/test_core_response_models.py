@@ -7,6 +7,11 @@ from app.models.department_model import Department
 from app.models.printer_model import Printer, Status
 from app.models.supply_model import Supply, SupplyType
 from app.schemas.department_schema import DepartmentListResponse, DepartmentSchemaDB
+from app.schemas.maintenance_schema import (
+    ListPrinterMaintenanceInfoSchema,
+    MaintenanceBatchUpdateSchema,
+    PrinterMaintenanceForecastSchema,
+)
 from app.schemas.printer_schema import FullPrinterPublicSchema, FullPrinterSchemaDB
 from app.schemas.status_schema import StatusListResponse, StatusSchemaDB
 from app.schemas.supply_schema import SupplyListResponse, SupplySchemaDB, SupplyTypeListResponse, SupplyTypeSchemaDB
@@ -39,6 +44,13 @@ def test_routes_response_model_configured():
     assert route_map.get(("/api/v1/department/", ("POST",))) == DepartmentSchemaDB
     assert route_map.get(("/api/v1/department/{id}", ("GET",))) == DepartmentSchemaDB
     assert route_map.get(("/api/v1/department/{id}", ("PUT",))) == DepartmentSchemaDB
+
+    assert route_map.get(("/api/v1/core/current/info/printer", ("GET",))) == MaintenanceBatchUpdateSchema
+    assert route_map.get(("/api/v1/core/current/info/printer/{printer_id}", ("GET",))) == (
+        PrinterMaintenanceForecastSchema
+    )
+    assert route_map.get(("/api/v1/core/info/printer", ("GET",))) == ListPrinterMaintenanceInfoSchema
+    assert route_map.get(("/api/v1/core/info/printer/{printer_id}", ("GET",))) == PrinterMaintenanceForecastSchema
 
 
 @pytest.mark.asyncio

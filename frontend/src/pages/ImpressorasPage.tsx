@@ -1,138 +1,1305 @@
-import { useState, useMemo } from "react";
-import { Search, Plus } from "lucide-react";
-import type { Printer } from "../types";
-import { statusColors } from "../data/mockData";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { isPreviewMode } from "../config/env";
+import { useAuth } from "../context/AuthContext";
+import {
+  initialDepartments,
+  initialMaintenanceInfo,
+  initialPrintersApi,
+  initialStatuses,
+  initialSupplies,
+} from "../data/mockData";
 import { cn } from "../lib/utils";
-import { Card } from "../components/ui/card";
-import { Button } from "../components/ui/button";
-import { Input } from "../components/ui/input";
-import { StatusDot } from "../components/ui/StatusBadge";
+import { ApiError } from "../services/api";
+import { listDepartments } from "../services/departments";
+import { listPrinterMaintenanceInfo } from "../services/maintenance";
+import { createPrinter, deletePrinter, listPrinters, updatePrinter } from "../services/printers";
+import { listStatuses } from "../services/status";
+import { listSupplies } from "../services/supplies";
+import type {
+  Department,
+  PrinterApi,
+  PrinterCreatePayload,
+  PrinterMaintenanceInfoItem,
+  PrinterMutationResponse,
+  StatusItem,
+  Supply,
+} from "../types";
 import { EmptyState } from "../components/ui/EmptyState";
+import { Badge, type StatusTone } from "../components/ui/StatusBadge";
+import { Button } from "../components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
+import { Input, NativeSelect } from "../components/ui/input";
 
-interface ImpressorasPageProps {
-  printers: Printer[];
-  onAddPrinter?: () => void;
+const STATUS_TONES: Record<string, StatusTone> = {
+  excelente: "ok",
+  excellent: "ok",
+  bom: "info",
+  good: "info",
+  regular: "warn",
+  ruim: "warn",
+  poor: "warn",
+  "em manutencao": "warn",
+  "in maintenance": "warn",
+  "parada s/ defeito": "warn",
+  "stopped without defect": "warn",
+  critico: "danger",
+  critical: "danger",
+  pessimo: "danger",
+  terrible: "danger",
+  "parada c/ defeito": "danger",
+  "stopped with defect": "danger",
+  "nao disponivel": "neutral",
+  unavailable: "neutral",
+};
+
+const TEXTAREA_CLASSES =
+  "w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors outline-none resize-y focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50";
+
+function getStatusTone(statusName: string): StatusTone {
+  const normalized = statusName
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+  return STATUS_TONES[normalized] ?? "neutral";
 }
 
-export function ImpressorasPage({ printers, onAddPrinter }: ImpressorasPageProps) {
+function formatDate(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
+  if (match?.[1] && match[2] && match[3]) {
+    return `${match[3]}/${match[2]}/${match[1]}`;
+  }
+  const parsed = new Date(value);
+  if (!Number.isNaN(parsed.getTime())) {
+    const day = String(parsed.getDate()).padStart(2, "0");
+    const month = String(parsed.getMonth() + 1).padStart(2, "0");
+    const year = parsed.getFullYear();
+    return `${day}/${month}/${year}`;
+  }
+  return value;
+}
+
+function getErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError && err.detail.trim()) {
+    return err.detail;
+  }
+  return fallback;
+}
+
+function PrintersSkeleton() {
+  return (
+    <div className="space-y-4" aria-busy="true" aria-label="Carregando impressoras">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 flex-1">
+          <div className="h-9 w-64 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+          <div className="h-9 w-36 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+          <div className="h-9 w-32 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+          <div className="h-9 w-36 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="h-9 w-24 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+          <div className="h-9 w-36 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+        </div>
+      </div>
+
+      <Card>
+        <CardContent className="p-0">
+          <div className="divide-y divide-[var(--border-subtle)]">
+            {Array.from({ length: 5 }).map((_, idx) => (
+              <div key={idx} className="flex items-center gap-4 px-4 py-3.5">
+                <div className="h-4 w-44 rounded bg-[var(--bg-subtle)] animate-pulse" />
+                <div className="h-4 w-24 rounded bg-[var(--bg-subtle)] animate-pulse" />
+                <div className="h-4 w-28 rounded bg-[var(--bg-subtle)] animate-pulse" />
+                <div className="h-5 w-20 rounded-full bg-[var(--bg-subtle)] animate-pulse" />
+                <div className="h-4 flex-1 max-w-xs rounded bg-[var(--bg-subtle)] animate-pulse" />
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+interface MaintenanceForecastCellProps {
+  date: string | null | undefined;
+  percentage: number | undefined;
+  variant: "refill" | "cleaning";
+}
+
+function MaintenanceForecastCell({ date, percentage, variant }: MaintenanceForecastCellProps) {
+  if (!date) {
+    return <span className="text-xs text-[var(--text-muted)]">Sem histórico</span>;
+  }
+
+  const hasPct = typeof percentage === "number" && Number.isFinite(percentage);
+  const rounded = hasPct ? Math.round(percentage) : 0;
+
+  let pctTone = "text-[var(--text-muted)]";
+  if (hasPct) {
+    if (variant === "refill") {
+      if (rounded <= 20) pctTone = "text-[var(--status-danger)] font-medium";
+      else if (rounded <= 40) pctTone = "text-[var(--status-warn)] font-medium";
+    } else {
+      if (rounded >= 90) pctTone = "text-[var(--status-danger)] font-medium";
+      else if (rounded >= 70) pctTone = "text-[var(--status-warn)] font-medium";
+    }
+  }
+
+  const pctLabel = variant === "refill" ? `${rounded}% rest.` : `${rounded}% uso`;
+  const pctTitle =
+    variant === "refill"
+      ? `Carga estimada restante: ${rounded}%`
+      : `Necessidade estimada de limpeza: ${rounded}%`;
+
+  return (
+    <div className="flex items-center gap-2 tabular-nums">
+      <span className="text-[var(--text-primary)]">{formatDate(date)}</span>
+      {hasPct && (
+        <span className={cn("text-xs", pctTone)} title={pctTitle}>
+          {pctLabel}
+        </span>
+      )}
+    </div>
+  );
+}
+
+interface PrinterFormModalProps {
+  printer: PrinterApi | null;
+  departments: Department[];
+  supplies: Supply[];
+  statuses: StatusItem[];
+  submitting: boolean;
+  error: string | null;
+  onClose: () => void;
+  onSubmit: (payload: PrinterCreatePayload) => void;
+}
+
+function PrinterFormModal({
+  printer,
+  departments,
+  supplies,
+  statuses,
+  submitting,
+  error,
+  onClose,
+  onSubmit,
+}: PrinterFormModalProps) {
+  const departmentOptions = useMemo(() => {
+    if (printer && !departments.some((d) => d.id === printer.department_id.id)) {
+      return [
+        { id: printer.department_id.id, name: printer.department_id.name, description: null },
+        ...departments,
+      ];
+    }
+    return departments;
+  }, [departments, printer]);
+
+  const supplyOptions = useMemo(() => {
+    if (printer && !supplies.some((s) => s.id === printer.supply_id.id)) {
+      return [
+        {
+          id: printer.supply_id.id,
+          supply_type_id: 0,
+          name: printer.supply_id.name,
+          brand: "",
+          description: null,
+        },
+        ...supplies,
+      ];
+    }
+    return supplies;
+  }, [supplies, printer]);
+
+  const statusOptions = useMemo(() => {
+    if (printer && !statuses.some((st) => st.id === printer.status_id.id)) {
+      return [
+        { id: printer.status_id.id, status: printer.status_id.name, description: null },
+        ...statuses,
+      ];
+    }
+    return statuses;
+  }, [statuses, printer]);
+
+  const [name, setName] = useState(printer?.name ?? "");
+  const [brand, setBrand] = useState(printer?.brand ?? "");
+  const [model, setModel] = useState(printer?.model ?? "");
+  const [ip, setIp] = useState(printer?.ip ?? "");
+  const [departmentId, setDepartmentId] = useState(() =>
+    printer ? String(printer.department_id.id) : departments[0] ? String(departments[0].id) : ""
+  );
+  const [supplyId, setSupplyId] = useState(() =>
+    printer ? String(printer.supply_id.id) : supplies[0] ? String(supplies[0].id) : ""
+  );
+  const [statusId, setStatusId] = useState(() =>
+    printer ? String(printer.status_id.id) : statuses[0] ? String(statuses[0].id) : ""
+  );
+  const [description, setDescription] = useState(printer?.description ?? "");
+  const [validationError, setValidationError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !submitting) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose, submitting]);
+
+  const missingDependencies =
+    departmentOptions.length === 0 || supplyOptions.length === 0 || statusOptions.length === 0;
+  const activeError = validationError ?? error;
+  const isEditing = printer !== null;
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setValidationError(null);
+
+    if (missingDependencies) {
+      setValidationError(
+        "Cadastre departamentos, suprimentos e status antes de salvar uma impressora."
+      );
+      return;
+    }
+
+    const trimmedName = name.trim();
+    const trimmedBrand = brand.trim();
+    const trimmedModel = model.trim();
+    const trimmedIp = ip.trim();
+    const trimmedDescription = description.trim();
+    const parsedDepartmentId = Number(departmentId);
+    const parsedSupplyId = Number(supplyId);
+    const parsedStatusId = Number(statusId);
+
+    if (!trimmedName) {
+      setValidationError("Informe o nome da impressora.");
+      return;
+    }
+    if (!trimmedBrand) {
+      setValidationError("Informe a marca da impressora.");
+      return;
+    }
+    if (!trimmedModel) {
+      setValidationError("Informe o modelo da impressora.");
+      return;
+    }
+    if (!trimmedIp) {
+      setValidationError("Informe o endereço IP da impressora.");
+      return;
+    }
+    if (!Number.isInteger(parsedDepartmentId) || parsedDepartmentId <= 0) {
+      setValidationError("Selecione um departamento válido.");
+      return;
+    }
+    if (!Number.isInteger(parsedSupplyId) || parsedSupplyId <= 0) {
+      setValidationError("Selecione um suprimento válido.");
+      return;
+    }
+    if (!Number.isInteger(parsedStatusId) || parsedStatusId <= 0) {
+      setValidationError("Selecione um status válido.");
+      return;
+    }
+
+    onSubmit({
+      name: trimmedName,
+      brand: trimmedBrand,
+      model: trimmedModel,
+      ip: trimmedIp,
+      department_id: parsedDepartmentId,
+      supply_id: parsedSupplyId,
+      status_id: parsedStatusId,
+      description: trimmedDescription || null,
+    });
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="printer-form-title"
+      onClick={(event) => {
+        if (!submitting && event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[2px]"
+    >
+      <Card className="t-panel-reveal w-full max-w-lg max-h-[90vh] overflow-y-auto bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
+        <CardHeader className="flex-col items-start gap-1">
+          <CardTitle id="printer-form-title">
+            {isEditing ? "Editar impressora" : "Nova impressora"}
+          </CardTitle>
+          <CardDescription>
+            {isEditing
+              ? "Atualize os dados e vínculos da impressora selecionada."
+              : "Cadastre uma impressora e vincule departamento, suprimento e status."}
+          </CardDescription>
+        </CardHeader>
+
+        <CardContent>
+          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+            {activeError && (
+              <div
+                role="alert"
+                className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+              >
+                {activeError}
+              </div>
+            )}
+
+            {missingDependencies && (
+              <div
+                role="status"
+                className="rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-warn-bg)] text-[var(--status-warn)]"
+              >
+                É necessário ter ao menos um departamento, suprimento e status cadastrados para
+                salvar.
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="space-y-1.5 sm:col-span-2">
+                <label
+                  htmlFor="printer-name"
+                  className="block text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  Nome
+                </label>
+                <Input
+                  id="printer-name"
+                  type="text"
+                  autoFocus
+                  required
+                  disabled={submitting}
+                  placeholder="Ex.: Impressora RH-01"
+                  value={name}
+                  onChange={(event) => {
+                    setName(event.target.value);
+                    if (validationError) setValidationError(null);
+                  }}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="printer-brand"
+                  className="block text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  Marca
+                </label>
+                <Input
+                  id="printer-brand"
+                  type="text"
+                  required
+                  disabled={submitting}
+                  placeholder="Ex.: HP"
+                  value={brand}
+                  onChange={(event) => {
+                    setBrand(event.target.value);
+                    if (validationError) setValidationError(null);
+                  }}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="printer-model"
+                  className="block text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  Modelo
+                </label>
+                <Input
+                  id="printer-model"
+                  type="text"
+                  required
+                  disabled={submitting}
+                  placeholder="Ex.: LaserJet M404dn"
+                  value={model}
+                  onChange={(event) => {
+                    setModel(event.target.value);
+                    if (validationError) setValidationError(null);
+                  }}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="printer-ip"
+                  className="block text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  IP
+                </label>
+                <Input
+                  id="printer-ip"
+                  type="text"
+                  required
+                  disabled={submitting}
+                  placeholder="Ex.: 10.0.10.21"
+                  value={ip}
+                  onChange={(event) => {
+                    setIp(event.target.value);
+                    if (validationError) setValidationError(null);
+                  }}
+                  className="font-mono tabular-nums"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="printer-status"
+                  className="block text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  Status
+                </label>
+                <NativeSelect
+                  id="printer-status"
+                  required
+                  disabled={submitting || statusOptions.length === 0}
+                  value={statusId}
+                  onChange={(event) => {
+                    setStatusId(event.target.value);
+                    if (validationError) setValidationError(null);
+                  }}
+                >
+                  {statusOptions.length === 0 ? (
+                    <option value="">Nenhum status disponível</option>
+                  ) : (
+                    statusOptions.map((st) => (
+                      <option key={st.id} value={String(st.id)}>
+                        {st.status}
+                      </option>
+                    ))
+                  )}
+                </NativeSelect>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="printer-department"
+                  className="block text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  Departamento
+                </label>
+                <NativeSelect
+                  id="printer-department"
+                  required
+                  disabled={submitting || departmentOptions.length === 0}
+                  value={departmentId}
+                  onChange={(event) => {
+                    setDepartmentId(event.target.value);
+                    if (validationError) setValidationError(null);
+                  }}
+                >
+                  {departmentOptions.length === 0 ? (
+                    <option value="">Nenhum departamento disponível</option>
+                  ) : (
+                    departmentOptions.map((dept) => (
+                      <option key={dept.id} value={String(dept.id)}>
+                        {dept.name}
+                      </option>
+                    ))
+                  )}
+                </NativeSelect>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="printer-supply"
+                  className="block text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  Suprimento
+                </label>
+                <NativeSelect
+                  id="printer-supply"
+                  required
+                  disabled={submitting || supplyOptions.length === 0}
+                  value={supplyId}
+                  onChange={(event) => {
+                    setSupplyId(event.target.value);
+                    if (validationError) setValidationError(null);
+                  }}
+                >
+                  {supplyOptions.length === 0 ? (
+                    <option value="">Nenhum suprimento disponível</option>
+                  ) : (
+                    supplyOptions.map((supply) => (
+                      <option key={supply.id} value={String(supply.id)}>
+                        {supply.name}
+                      </option>
+                    ))
+                  )}
+                </NativeSelect>
+              </div>
+
+              <div className="space-y-1.5 sm:col-span-2">
+                <label
+                  htmlFor="printer-description"
+                  className="block text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  Descrição
+                </label>
+                <textarea
+                  id="printer-description"
+                  rows={3}
+                  disabled={submitting}
+                  placeholder="Localização exata ou observação opcional"
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
+                  className={TEXTAREA_CLASSES}
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={submitting}
+                onClick={onClose}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={submitting || missingDependencies}
+              >
+                {submitting
+                  ? "Salvando..."
+                  : isEditing
+                    ? "Salvar alterações"
+                    : "Criar impressora"}
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+interface DeletePrinterModalProps {
+  printer: PrinterApi;
+  deleting: boolean;
+  error: string | null;
+  onClose: () => void;
+  onConfirm: () => void;
+}
+
+function DeletePrinterModal({
+  printer,
+  deleting,
+  error,
+  onClose,
+  onConfirm,
+}: DeletePrinterModalProps) {
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !deleting) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose, deleting]);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="printer-delete-title"
+      onClick={(event) => {
+        if (!deleting && event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[2px]"
+    >
+      <Card className="t-panel-reveal w-full max-w-md bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
+        <CardHeader className="flex-col items-start gap-1">
+          <CardTitle id="printer-delete-title">Excluir impressora</CardTitle>
+          <CardDescription>
+            Tem certeza que deseja excluir{" "}
+            <span className="font-medium text-[var(--text-primary)]">{printer.name}</span>? Esta
+            ação não pode ser desfeita.
+          </CardDescription>
+        </CardHeader>
+
+        <CardContent className="space-y-4">
+          {error && (
+            <div
+              role="alert"
+              className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+            >
+              {error}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2">
+            <Button type="button" variant="secondary" disabled={deleting} onClick={onClose}>
+              Cancelar
+            </Button>
+            <Button type="button" variant="destructive" disabled={deleting} onClick={onConfirm}>
+              {deleting ? "Excluindo..." : "Excluir"}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+export function ImpressorasPage() {
+  const { hasRole } = useAuth();
+  const canManage = hasRole("member");
+
+  const [printers, setPrinters] = useState<PrinterApi[]>(() =>
+    isPreviewMode ? initialPrintersApi : []
+  );
+  const [departments, setDepartments] = useState<Department[]>(() =>
+    isPreviewMode ? initialDepartments : []
+  );
+  const [supplies, setSupplies] = useState<Supply[]>(() =>
+    isPreviewMode ? initialSupplies : []
+  );
+  const [statuses, setStatuses] = useState<StatusItem[]>(() =>
+    isPreviewMode ? initialStatuses : []
+  );
+  const [maintenanceInfo, setMaintenanceInfo] = useState<PrinterMaintenanceInfoItem[]>(() =>
+    isPreviewMode ? initialMaintenanceInfo : []
+  );
+
+  const [loading, setLoading] = useState(!isPreviewMode);
+  const [hasLoaded, setHasLoaded] = useState(isPreviewMode);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
   const [searchTerm, setSearchTerm] = useState("");
+  const [departmentFilter, setDepartmentFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [supplyFilter, setSupplyFilter] = useState("");
+
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingPrinter, setEditingPrinter] = useState<PrinterApi | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const [deletingPrinter, setDeletingPrinter] = useState<PrinterApi | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const abortRef = useRef<AbortController | null>(null);
+  const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const loadData = useCallback(async (isInitial: boolean) => {
+    if (isPreviewMode) return;
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    if (isInitial) {
+      setLoading(true);
+    } else {
+      setRefreshing(true);
+    }
+    setLoadError(null);
+
+    try {
+      let maintenanceLoadFailed = false;
+      const [
+        loadedPrinters,
+        loadedDepartments,
+        loadedSupplies,
+        loadedStatuses,
+        loadedMaintenance,
+      ] = await Promise.all([
+        listPrinters(undefined, controller.signal),
+        listDepartments(controller.signal),
+        listSupplies(controller.signal),
+        listStatuses(controller.signal),
+        listPrinterMaintenanceInfo(controller.signal).catch((err: unknown) => {
+          if (err instanceof DOMException && err.name === "AbortError") {
+            throw err;
+          }
+          maintenanceLoadFailed = true;
+          return [];
+        }),
+      ]);
+
+      if (!controller.signal.aborted) {
+        setPrinters(loadedPrinters);
+        setDepartments(loadedDepartments);
+        setSupplies(loadedSupplies);
+        setStatuses(loadedStatuses);
+        setMaintenanceInfo(loadedMaintenance);
+        if (maintenanceLoadFailed) {
+          setNotice("Não foi possível carregar as previsões de manutenção no momento.");
+        }
+        setHasLoaded(true);
+      }
+    } catch (err) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === "AbortError")
+      ) {
+        return;
+      }
+      setLoadError(getErrorMessage(err, "Não foi possível carregar as impressoras."));
+    } finally {
+      if (!controller.signal.aborted) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isPreviewMode) {
+      void loadData(true);
+    }
+    return () => {
+      abortRef.current?.abort();
+      if (previewTimerRef.current) {
+        clearTimeout(previewTimerRef.current);
+      }
+    };
+  }, [loadData]);
+
+  const handleRefresh = () => {
+    setNotice(null);
+    if (isPreviewMode) {
+      if (previewTimerRef.current) {
+        clearTimeout(previewTimerRef.current);
+      }
+      setRefreshing(true);
+      previewTimerRef.current = setTimeout(() => {
+        setRefreshing(false);
+      }, 300);
+      return;
+    }
+    void loadData(!hasLoaded);
+  };
+
+  const maintenanceByPrinterId = useMemo(() => {
+    const map = new Map<number, PrinterMaintenanceInfoItem>();
+    for (const item of maintenanceInfo) {
+      map.set(item.printer_id, item);
+    }
+    return map;
+  }, [maintenanceInfo]);
 
   const filteredPrinters = useMemo(() => {
-    const term = searchTerm.toLowerCase().trim();
-    if (!term) return printers;
-    return printers.filter(
-      (p) =>
-        p.nome.toLowerCase().includes(term) ||
-        p.setor.toLowerCase().includes(term) ||
-        p.local.toLowerCase().includes(term) ||
-        p.modelo.toLowerCase().includes(term)
-    );
-  }, [printers, searchTerm]);
+    const term = searchTerm.trim().toLowerCase();
+    const deptId = departmentFilter ? Number(departmentFilter) : null;
+    const statusId = statusFilter ? Number(statusFilter) : null;
+    const supplyId = supplyFilter ? Number(supplyFilter) : null;
+
+    return printers.filter((printer) => {
+      if (deptId !== null && printer.department_id.id !== deptId) return false;
+      if (statusId !== null && printer.status_id.id !== statusId) return false;
+      if (supplyId !== null && printer.supply_id.id !== supplyId) return false;
+      if (!term) return true;
+
+      return (
+        printer.name.toLowerCase().includes(term) ||
+        printer.brand.toLowerCase().includes(term) ||
+        printer.model.toLowerCase().includes(term) ||
+        printer.ip.toLowerCase().includes(term) ||
+        printer.department_id.name.toLowerCase().includes(term) ||
+        printer.supply_id.name.toLowerCase().includes(term)
+      );
+    });
+  }, [printers, searchTerm, departmentFilter, statusFilter, supplyFilter]);
+
+  function buildPrinterApiRecord(
+    mutated: PrinterMutationResponse,
+    payload: PrinterCreatePayload
+  ): PrinterApi {
+    const dept = departments.find((d) => d.id === payload.department_id);
+    const supply = supplies.find((s) => s.id === payload.supply_id);
+    const st = statuses.find((item) => item.id === payload.status_id);
+
+    return {
+      ...mutated,
+      department_id: {
+        id: mutated.department_id,
+        name: dept?.name ?? `#${mutated.department_id}`,
+      },
+      supply_id: {
+        id: mutated.supply_id,
+        name: supply?.name ?? `#${mutated.supply_id}`,
+      },
+      status_id: {
+        id: mutated.status_id,
+        name: st?.status ?? `#${mutated.status_id}`,
+      },
+    };
+  }
+
+  function openCreateModal() {
+    setNotice(null);
+    setEditingPrinter(null);
+    setFormError(null);
+    setFormOpen(true);
+  }
+
+  function openEditModal(printer: PrinterApi) {
+    setNotice(null);
+    setEditingPrinter(printer);
+    setFormError(null);
+    setFormOpen(true);
+  }
+
+  function closeFormModal() {
+    if (submitting) return;
+    setFormOpen(false);
+    setEditingPrinter(null);
+    setFormError(null);
+  }
+
+  function openDeleteModal(printer: PrinterApi) {
+    setNotice(null);
+    setDeletingPrinter(printer);
+    setDeleteError(null);
+  }
+
+  function closeDeleteModal() {
+    if (deleting) return;
+    setDeletingPrinter(null);
+    setDeleteError(null);
+  }
+
+  async function handleFormSubmit(payload: PrinterCreatePayload) {
+    setFormError(null);
+
+    if (isPreviewMode) {
+      const normalizedIp = payload.ip.trim().toLowerCase();
+      const duplicateIp = printers.some(
+        (item) =>
+          item.ip.trim().toLowerCase() === normalizedIp && item.id !== editingPrinter?.id
+      );
+      if (duplicateIp) {
+        setFormError("Já existe uma impressora cadastrada com este IP.");
+        return;
+      }
+
+      const dept = departments.find((d) => d.id === payload.department_id);
+      const supply = supplies.find((s) => s.id === payload.supply_id);
+      const st = statuses.find((item) => item.id === payload.status_id);
+
+      if (!dept || !supply || !st) {
+        setFormError("Departamento, suprimento ou status selecionado não encontrado.");
+        return;
+      }
+
+      if (editingPrinter) {
+        const updatedRecord: PrinterApi = {
+          ...editingPrinter,
+          name: payload.name,
+          brand: payload.brand,
+          model: payload.model,
+          ip: payload.ip,
+          description: payload.description,
+          department_id: { id: dept.id, name: dept.name },
+          supply_id: { id: supply.id, name: supply.name },
+          status_id: { id: st.id, name: st.status },
+        };
+        setPrinters((prev) =>
+          prev.map((item) => (item.id === editingPrinter.id ? updatedRecord : item))
+        );
+      } else {
+        const nextId = printers.reduce((max, item) => Math.max(max, item.id), 0) + 1;
+        const createdRecord: PrinterApi = {
+          id: nextId,
+          name: payload.name,
+          brand: payload.brand,
+          model: payload.model,
+          ip: payload.ip,
+          description: payload.description,
+          department_id: { id: dept.id, name: dept.name },
+          supply_id: { id: supply.id, name: supply.name },
+          status_id: { id: st.id, name: st.status },
+          forecast: null,
+          last_refill: null,
+          last_maintenance: null,
+          last_check: null,
+        };
+        setPrinters((prev) => [...prev, createdRecord]);
+      }
+
+      setFormOpen(false);
+      setEditingPrinter(null);
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      if (editingPrinter) {
+        const updated = await updatePrinter(editingPrinter.id, payload);
+        const mapped = buildPrinterApiRecord(updated, payload);
+        setPrinters((prev) =>
+          prev.map((item) => (item.id === editingPrinter.id ? mapped : item))
+        );
+      } else {
+        const created = await createPrinter(payload);
+        const mapped = buildPrinterApiRecord(created, payload);
+        setPrinters((prev) => [...prev, mapped]);
+      }
+      setFormOpen(false);
+      setEditingPrinter(null);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.status === 400 || err.status === 409) {
+          setFormError(
+            err.detail.trim() || "Já existe uma impressora cadastrada com este IP."
+          );
+          return;
+        }
+        if (err.status === 404) {
+          setFormError(
+            err.detail.trim() ||
+              "Departamento, suprimento, status ou impressora não encontrado."
+          );
+          return;
+        }
+      }
+      setFormError(getErrorMessage(err, "Não foi possível salvar a impressora."));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleConfirmDelete() {
+    if (!deletingPrinter) return;
+    setDeleteError(null);
+
+    if (isPreviewMode) {
+      setPrinters((prev) => prev.filter((item) => item.id !== deletingPrinter.id));
+      setMaintenanceInfo((prev) =>
+        prev.filter((item) => item.printer_id !== deletingPrinter.id)
+      );
+      setDeletingPrinter(null);
+      return;
+    }
+
+    setDeleting(true);
+    try {
+      await deletePrinter(deletingPrinter.id);
+      setPrinters((prev) => prev.filter((item) => item.id !== deletingPrinter.id));
+      setDeletingPrinter(null);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.status === 400 || err.status === 409) {
+          setDeleteError(
+            "Não é possível excluir: esta impressora possui históricos vinculados."
+          );
+          return;
+        }
+        if (err.status === 404) {
+          setDeletingPrinter(null);
+          setNotice("Impressora não encontrada no servidor; a lista foi atualizada.");
+          void loadData(false);
+          return;
+        }
+      }
+      setDeleteError(getErrorMessage(err, "Não foi possível excluir a impressora."));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  const isInitialLoading = !isPreviewMode && loading && !hasLoaded;
+  const hasActiveFilters = Boolean(
+    searchTerm.trim() || departmentFilter || statusFilter || supplyFilter
+  );
+
+  if (isInitialLoading) {
+    return <PrintersSkeleton />;
+  }
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap justify-between items-center gap-3">
-        <div className="relative flex-1 min-w-[200px] max-w-xs">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
-          <Input
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Buscar impressora..."
-            aria-label="Buscar impressora"
-            className="pl-9"
-          />
-        </div>
-        <Button
-          variant="primary"
-          onClick={onAddPrinter || (() => alert("Modal de cadastro de impressora"))}
-        >
-          <Plus className="w-4 h-4" />
-          <span>Nova impressora</span>
-        </Button>
-      </div>
-
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4">
-        {filteredPrinters.map((p) => {
-          const levelWidth = Math.min(100, Math.max(0, p.nivel));
-          const levelColor = statusColors[p.status]?.dot ?? "bg-[var(--text-muted)]";
-
-          return (
-            <Card
-              key={p.id}
-              className="p-5 hover:border-[var(--text-muted)]/50 transition-colors"
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-wrap items-end gap-2.5 flex-1 min-w-[260px]">
+          <div className="space-y-1 flex-1 min-w-[200px] max-w-xs">
+            <label
+              htmlFor="printer-search"
+              className="block text-[11px] font-medium text-[var(--text-muted)]"
             >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <h2
-                    className="text-sm font-semibold text-[var(--text-primary)] truncate"
-                    title={p.nome}
-                  >
-                    {p.nome}
-                  </h2>
-                  <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
-                    {p.modelo} · {p.setor}
-                  </p>
-                </div>
-                <StatusDot status={p.status} className="shrink-0 mt-0.5" />
-              </div>
+              Buscar
+            </label>
+            <div className="relative">
+              <Search
+                className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none"
+                aria-hidden="true"
+              />
+              <Input
+                id="printer-search"
+                value={searchTerm}
+                onChange={(event) => setSearchTerm(event.target.value)}
+                placeholder="Nome, marca, modelo, IP..."
+                aria-label="Buscar impressora"
+                className="pl-9"
+              />
+            </div>
+          </div>
 
-              <div className="mt-4">
-                <div className="flex items-center justify-between text-xs mb-1.5">
-                  <span className="text-[var(--text-muted)]">{p.insumo}</span>
-                  <span className="font-medium text-[var(--text-primary)] tabular-nums">
-                    {p.nivel}%
-                  </span>
-                </div>
-                <div className="h-1.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
-                  <div
-                    className={cn("h-full rounded-full transition-all", levelColor)}
-                    style={{ width: `${levelWidth}%` }}
-                  />
-                </div>
-              </div>
+          <div className="space-y-1 min-w-[145px]">
+            <label
+              htmlFor="filter-department"
+              className="block text-[11px] font-medium text-[var(--text-muted)]"
+            >
+              Departamento
+            </label>
+            <NativeSelect
+              id="filter-department"
+              value={departmentFilter}
+              onChange={(event) => setDepartmentFilter(event.target.value)}
+            >
+              <option value="">Todos</option>
+              {departments.map((dept) => (
+                <option key={dept.id} value={String(dept.id)}>
+                  {dept.name}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
 
-              <div className="border-t border-[var(--border-subtle)] mt-4 pt-3 space-y-1.5 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[var(--text-muted)]">Previsão</span>
-                  <span className="text-[var(--text-primary)] font-medium tabular-nums">
-                    {p.previsao}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[var(--text-muted)]">Última recarga</span>
-                  <span className="text-[var(--text-secondary)] tabular-nums">
-                    {p.ultimaRecarga}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[var(--text-muted)]">Última manutenção</span>
-                  <span className="text-[var(--text-secondary)] tabular-nums">
-                    {p.ultimaManutencao}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[var(--text-muted)]">Última verificação</span>
-                  <span className="text-[var(--text-secondary)] tabular-nums">
-                    {p.ultimaVerificacao}
-                  </span>
-                </div>
-              </div>
-            </Card>
-          );
-        })}
+          <div className="space-y-1 min-w-[130px]">
+            <label
+              htmlFor="filter-status"
+              className="block text-[11px] font-medium text-[var(--text-muted)]"
+            >
+              Status
+            </label>
+            <NativeSelect
+              id="filter-status"
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value)}
+            >
+              <option value="">Todos</option>
+              {statuses.map((st) => (
+                <option key={st.id} value={String(st.id)}>
+                  {st.status}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
 
-        {filteredPrinters.length === 0 && (
-          <Card className="col-span-full">
-            <EmptyState
-              message={
-                searchTerm.trim()
-                  ? `Nenhuma impressora encontrada para "${searchTerm}".`
-                  : "Nenhuma impressora cadastrada."
-              }
-            />
-          </Card>
-        )}
+          <div className="space-y-1 min-w-[145px]">
+            <label
+              htmlFor="filter-supply"
+              className="block text-[11px] font-medium text-[var(--text-muted)]"
+            >
+              Suprimento
+            </label>
+            <NativeSelect
+              id="filter-supply"
+              value={supplyFilter}
+              onChange={(event) => setSupplyFilter(event.target.value)}
+            >
+              <option value="">Todos</option>
+              {supplies.map((supply) => (
+                <option key={supply.id} value={String(supply.id)}>
+                  {supply.name}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={handleRefresh}
+            disabled={refreshing}
+          >
+            <RefreshCw className={cn("w-4 h-4", refreshing && "animate-spin")} aria-hidden="true" />
+            <span>Atualizar</span>
+          </Button>
+
+          {canManage && (
+            <Button type="button" variant="primary" onClick={openCreateModal}>
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              <span>Nova impressora</span>
+            </Button>
+          )}
+        </div>
       </div>
+
+      {notice && (
+        <div
+          role="status"
+          className="t-text-swap flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--status-warn-bg)] px-4 py-3 text-xs font-medium text-[var(--status-warn)]"
+        >
+          <span>{notice}</span>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setNotice(null)}>
+            Dispensar
+          </Button>
+        </div>
+      )}
+
+      {!isPreviewMode && loadError && (
+        <Card>
+          <CardContent className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 py-4">
+            <div className="space-y-0.5">
+              <p className="text-sm font-medium text-[var(--text-primary)]">
+                Não foi possível carregar as impressoras
+              </p>
+              <p className="text-xs text-[var(--text-secondary)]">{loadError}</p>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => void loadData(!hasLoaded)}
+            >
+              Tentar novamente
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {(isPreviewMode || hasLoaded) && (
+        <Card>
+          <CardContent className="p-0">
+            {filteredPrinters.length === 0 ? (
+              <EmptyState
+                message={
+                  hasActiveFilters
+                    ? "Nenhuma impressora encontrada para os filtros aplicados."
+                    : "Nenhuma impressora cadastrada."
+                }
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-[13px] border-collapse">
+                  <thead>
+                    <tr className="text-xs font-medium text-[var(--text-muted)] border-b border-[var(--border)]">
+                      <th className="text-left py-2.5 px-5 font-medium">Impressora</th>
+                      <th className="text-left py-2.5 px-3 font-medium">Departamento</th>
+                      <th className="text-left py-2.5 px-3 font-medium">Suprimento</th>
+                      <th className="text-left py-2.5 px-3 font-medium">Status</th>
+                      <th className="text-left py-2.5 px-3 font-medium">Próxima recarga</th>
+                      <th className="text-left py-2.5 px-3 font-medium">Próxima limpeza</th>
+                      {canManage && (
+                        <th className="text-right py-2.5 px-5 font-medium w-28">Ações</th>
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredPrinters.map((printer) => {
+                      const info = maintenanceByPrinterId.get(printer.id);
+
+                      return (
+                        <tr
+                          key={printer.id}
+                          className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
+                        >
+                          <td className="py-3 px-5">
+                            <div className="space-y-0.5">
+                              <div className="font-medium text-[var(--text-primary)]">
+                                {printer.name}
+                              </div>
+                              <div className="text-xs text-[var(--text-secondary)]">
+                                {printer.brand} · {printer.model}
+                              </div>
+                              <div className="font-mono text-xs text-[var(--text-muted)] tabular-nums">
+                                {printer.ip}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 text-[var(--text-secondary)]">
+                            {printer.department_id.name}
+                          </td>
+                          <td className="py-3 px-3 text-[var(--text-secondary)]">
+                            {printer.supply_id.name}
+                          </td>
+                          <td className="py-3 px-3">
+                            <Badge tone={getStatusTone(printer.status_id.name)} dot>
+                              {printer.status_id.name}
+                            </Badge>
+                          </td>
+                          <td className="py-3 px-3">
+                            <MaintenanceForecastCell
+                              date={info?.next_refill}
+                              percentage={info?.refill_percentage}
+                              variant="refill"
+                            />
+                          </td>
+                          <td className="py-3 px-3">
+                            <MaintenanceForecastCell
+                              date={info?.next_cleaning}
+                              percentage={info?.cleaning_percentage}
+                              variant="cleaning"
+                            />
+                          </td>
+                          {canManage && (
+                            <td className="py-3 px-5">
+                              <div className="flex items-center justify-end gap-1">
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  aria-label={`Editar impressora ${printer.name}`}
+                                  title="Editar"
+                                  onClick={() => openEditModal(printer)}
+                                >
+                                  <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  aria-label={`Excluir impressora ${printer.name}`}
+                                  title="Excluir"
+                                  className="hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+                                  onClick={() => openDeleteModal(printer)}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                </Button>
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {formOpen && (
+        <PrinterFormModal
+          key={editingPrinter?.id ?? "new"}
+          printer={editingPrinter}
+          departments={departments}
+          supplies={supplies}
+          statuses={statuses}
+          submitting={submitting}
+          error={formError}
+          onClose={closeFormModal}
+          onSubmit={(payload) => void handleFormSubmit(payload)}
+        />
+      )}
+
+      {deletingPrinter && (
+        <DeletePrinterModal
+          printer={deletingPrinter}
+          deleting={deleting}
+          error={deleteError}
+          onClose={closeDeleteModal}
+          onConfirm={() => void handleConfirmDelete()}
+        />
+      )}
     </div>
   );
 }

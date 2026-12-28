@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_config
 from app.helpers.database_helper import engine, get_session
 from app.models.auth_model import RefreshToken
-from app.schemas.filter_schema import FilterBase
 
 config = get_config()  # pyright: ignore
 
@@ -17,15 +16,12 @@ logger = logging.getLogger(__name__)
 
 
 async def job_update_all_printers_maintenance() -> None:
-    """Atualiza as informações de manutenção de todas as impressoras.
-
-    # TODO(etapa 3): revisar logica de manutencao
-    """
+    """Atualiza as informações de manutenção de todas as impressoras."""
     try:
         from app.services.maintenance_service import get_all_printers_maintenance_info  # noqa: PLC0415
 
         async for session in get_session():
-            await get_all_printers_maintenance_info(session, filters=FilterBase())
+            await get_all_printers_maintenance_info(session)
     except Exception:
         logger.exception("Erro ao executar job_update_all_printers_maintenance")
 

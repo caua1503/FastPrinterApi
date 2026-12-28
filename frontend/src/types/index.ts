@@ -151,3 +151,94 @@ export interface SupplyPayload {
 export interface SupplyListResponse {
   supplys: Supply[];
 }
+
+export interface PrinterRef {
+  id: number;
+  name: string;
+}
+
+export interface PrinterApi {
+  id: number;
+  supply_id: PrinterRef;
+  status_id: PrinterRef;
+  department_id: PrinterRef;
+  name: string;
+  brand: string;
+  model: string;
+  ip: string;
+  description: string | null;
+  forecast: string | null;
+  last_refill: string | null;
+  last_maintenance: string | null;
+  last_check: string | null;
+}
+
+export interface PrinterListResponse {
+  total: number;
+  count: number;
+  printers: PrinterApi[];
+}
+
+export interface PrinterCreatePayload {
+  name: string;
+  brand: string;
+  model: string;
+  ip: string;
+  department_id: number;
+  supply_id: number;
+  status_id: number;
+  description: string | null;
+}
+
+export type PrinterUpdatePayload = Partial<PrinterCreatePayload>;
+
+export interface PrinterMutationResponse {
+  id: number;
+  supply_id: number;
+  status_id: number;
+  department_id: number;
+  name: string;
+  brand: string;
+  model: string;
+  ip: string;
+  description: string | null;
+  forecast: string | null;
+  last_refill: string | null;
+  last_maintenance: string | null;
+  last_check: string | null;
+}
+
+export interface StatusItem {
+  id: number;
+  status: string;
+  description: string | null;
+}
+
+export interface StatusListResponse {
+  status: StatusItem[];
+}
+
+export interface PrinterMaintenanceInfoItem {
+  id: number;
+  printer_id: number;
+  department_id: PrinterRef;
+  last_update: string;
+  next_refill: string | null;
+  next_cleaning: string | null;
+  refill_percentage: number;
+  cleaning_percentage: number;
+}
+
+export interface PrinterMaintenanceInfoListResponse {
+  total: number;
+  count: number;
+  list: PrinterMaintenanceInfoItem[];
+}
+
+export interface PrinterMaintenanceForecast {
+  id: number;
+  next_recharge: string | null;
+  percentage: number;
+  trash_cleaning_next_time: string | null;
+  trash_cleaning_percentage: number;
+}
