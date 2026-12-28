@@ -189,7 +189,7 @@ export async function refreshAccessToken(): Promise<string | null> {
 }
 
 export interface ApiRequestOptions extends Omit<RequestInit, "body"> {
-  body?: BodyInit | Record<string, unknown> | null;
+  body?: BodyInit | object | null;
   skipAuth?: boolean;
   skipAuthRefresh?: boolean;
 }

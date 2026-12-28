@@ -1,4 +1,13 @@
-import type { Printer, Recarga, Manutencao, Alerta, PrinterStatus } from "../types";
+import type {
+  Printer,
+  Recarga,
+  Manutencao,
+  Alerta,
+  PrinterStatus,
+  Department,
+  SupplyType,
+  Supply,
+} from "../types";
 
 export const initialPrinters: Printer[] = [
   {
@@ -136,6 +145,28 @@ export const initialAlertas: Alerta[] = [
   { tipo: "ruim", texto: "Impressora Almoxarifado com nível de tinta baixo.", tempo: "há 1 dia" },
   { tipo: "bom", texto: "Recarga registrada na Impressora Marketing.", tempo: "há 2 dias" },
   { tipo: "excelente", texto: "Manutenção preventiva concluída na Impressora TI.", tempo: "há 3 dias" },
+];
+
+export const initialDepartments: Department[] = [
+  { id: 1, name: "RH", description: "Recursos Humanos — 2º andar" },
+  { id: 2, name: "Financeiro", description: "Controladoria e contas a pagar" },
+  { id: 3, name: "TI", description: "Infraestrutura e suporte técnico" },
+  { id: 4, name: "Recepção", description: "Atendimento e triagem" },
+  { id: 5, name: "Jurídico", description: null },
+];
+
+export const initialSupplyTypes: SupplyType[] = [
+  { id: 1, name: "Toner" },
+  { id: 2, name: "Tinta" },
+  { id: 3, name: "Cilindro" },
+];
+
+export const initialSupplies: Supply[] = [
+  { id: 1, supply_type_id: 1, name: "CF258A Preto", brand: "HP", description: "Rendimento aproximado de 3.000 páginas" },
+  { id: 2, supply_type_id: 1, name: "TN-2370 Preto", brand: "Brother", description: "Alto rendimento para linha HL-L2350DW" },
+  { id: 3, supply_type_id: 2, name: "T544 Preto", brand: "Epson", description: "Garrafa de tinta 65 ml EcoTank" },
+  { id: 4, supply_type_id: 2, name: "T544 Colorido (CMY)", brand: "Epson", description: "Kit ciano, magenta e amarelo" },
+  { id: 5, supply_type_id: 3, name: "DR-2340", brand: "Brother", description: null },
 ];
 
 export const statusLabel: Record<PrinterStatus, string> = {
