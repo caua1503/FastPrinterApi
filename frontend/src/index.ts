@@ -1,42 +1,51 @@
 import { serve } from "bun";
 import index from "./index.html";
 
+const apiProxyTarget = (process.env.API_PROXY_TARGET || "http://127.0.0.1:8000").replace(/\/+$/, "");
+
 const server = serve({
-  port: 3001,
+  port: Number(process.env.PORT) || 3001,
   routes: {
-    // Serve index.html for all unmatched routes.
+    "/api/*": async (req) => {
+      const url = new URL(req.url);
+      const targetUrl = `${apiProxyTarget}${url.pathname}${url.search}`;
+      const headers = new Headers(req.headers);
+      headers.delete("host");
+
+      const hasBody = req.method !== "GET" && req.method !== "HEAD";
+
+      try {
+        const upstream = await fetch(targetUrl, {
+          method: req.method,
+          headers,
+          body: hasBody ? req.body : undefined,
+          redirect: "manual",
+        });
+
+        const responseHeaders = new Headers(upstream.headers);
+        responseHeaders.delete("content-encoding");
+        responseHeaders.delete("content-length");
+
+        return new Response(upstream.body, {
+          status: upstream.status,
+          statusText: upstream.statusText,
+          headers: responseHeaders,
+        });
+      } catch {
+        return Response.json(
+          { detail: "Não foi possível conectar à API." },
+          { status: 502 }
+        );
+      }
+    },
+
     "/*": index,
-
-    "/api/hello": {
-      async GET(req) {
-        return Response.json({
-          message: "Hello, world!",
-          method: "GET",
-        });
-      },
-      async PUT(req) {
-        return Response.json({
-          message: "Hello, world!",
-          method: "PUT",
-        });
-      },
-    },
-
-    "/api/hello/:name": async req => {
-      const name = req.params.name;
-      return Response.json({
-        message: `Hello, ${name}!`,
-      });
-    },
   },
 
   development: process.env.NODE_ENV !== "production" && {
-    // Enable browser hot reloading in development
     hmr: true,
-
-    // Echo console logs from the browser to the server
     console: true,
   },
 });
 
-console.log(`🚀 Server running at ${server.url}`);
+console.log(`Server running at ${server.url}`);
