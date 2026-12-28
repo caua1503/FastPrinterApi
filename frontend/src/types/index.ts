@@ -46,3 +46,59 @@ export type PageKey =
   | "alertas"
   | "relatorios"
   | "configuracoes";
+
+export type UserRole = "admin" | "member" | "guest";
+
+export interface AuthUser {
+  id: number;
+  login: string;
+  name: string;
+  role: UserRole;
+  first_access: boolean;
+}
+
+export interface TokenResponse {
+  access_token: string;
+  refresh_token?: string | null;
+  token_type: string;
+}
+
+export interface UserMeResponse {
+  id: number;
+  login: string;
+  name: string;
+  role?: UserRole;
+  first_access?: boolean;
+}
+
+export interface DashboardStatusCount {
+  status_id: number;
+  status: string;
+  count: number;
+}
+
+export interface DashboardRecentRefill {
+  id: number;
+  printer_id: number;
+  printer_name: string;
+  date: string;
+  event_type: string;
+  supply_type: string;
+  supply_name: string;
+}
+
+export interface DashboardRecentAlert {
+  id: number;
+  printer_id: number;
+  printer_name: string;
+  date: string;
+  alert_type: string;
+  description: string | null;
+}
+
+export interface DashboardSummary {
+  total_printers: number;
+  printers_by_status: DashboardStatusCount[];
+  recent_refills: DashboardRecentRefill[];
+  recent_alerts: DashboardRecentAlert[];
+}
