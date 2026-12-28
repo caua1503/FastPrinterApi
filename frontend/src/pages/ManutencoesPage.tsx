@@ -1,117 +1,1602 @@
-import { useState, useMemo } from "react";
-import { Search, Plus } from "lucide-react";
-import type { Manutencao } from "../types";
-import { Card, CardContent } from "../components/ui/card";
-import { Button } from "../components/ui/button";
-import { Input } from "../components/ui/input";
-import { Badge, type StatusTone } from "../components/ui/StatusBadge";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react";
+import { Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { isPreviewMode } from "../config/env";
+import { useAuth } from "../context/AuthContext";
+import {
+  initialMaintenanceHistory,
+  initialPrintersApi,
+  initialTrashHistory,
+} from "../data/mockData";
+import { cn } from "../lib/utils";
+import { ApiError } from "../services/api";
+import {
+  createMaintenanceHistory,
+  createTrashHistory,
+  deleteMaintenanceHistory,
+  deleteTrashHistory,
+  listMaintenanceHistory,
+  listTrashHistory,
+  updateMaintenanceHistory,
+  updateTrashHistory,
+} from "../services/history";
+import { listPrinters } from "../services/printers";
+import type {
+  MaintenanceHistory,
+  MaintenanceHistoryPayload,
+  PrinterApi,
+  PrinterTrashHistory,
+  PrinterTrashHistoryPayload,
+} from "../types";
 import { EmptyState } from "../components/ui/EmptyState";
+import { Badge, type StatusTone } from "../components/ui/StatusBadge";
+import { Button } from "../components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
+import { Input, NativeSelect } from "../components/ui/input";
 
-interface ManutencoesPageProps {
-  manutencoes: Manutencao[];
-  onAddManutencao?: () => void;
+type TabKey = "maintenance" | "trash";
+type PeriodPresetKey = "7d" | "30d" | "90d";
+
+const PERIOD_PRESETS: ReadonlyArray<{ key: PeriodPresetKey; label: string; days: number }> = [
+  { key: "7d", label: "7d", days: 7 },
+  { key: "30d", label: "30d", days: 30 },
+  { key: "90d", label: "90d", days: 90 },
+];
+
+const MAINTENANCE_TYPE_SUGGESTIONS = [
+  "Preventiva",
+  "Corretiva",
+  "Limpeza",
+  "Troca de peça",
+] as const;
+
+const TEXTAREA_CLASSES =
+  "w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 min-h-20 resize-y text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors outline-none focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50";
+
+function daysAgoIso(days: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() - days);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
-const manutencaoStatusTone: Record<string, StatusTone> = {
-  "Concluída": "ok",
-  "Em andamento": "warn",
-  "Agendada": "info",
-};
+function toDateInputValue(value: string): string {
+  const match = /^(\d{4}-\d{2}-\d{2})/.exec(value.trim());
+  return match?.[1] ?? "";
+}
 
-export function ManutencoesPage({ manutencoes, onAddManutencao }: ManutencoesPageProps) {
+function formatDate(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
+  if (match?.[1] && match[2] && match[3]) {
+    return `${match[3]}/${match[2]}/${match[1]}`;
+  }
+  const parsed = new Date(value);
+  if (!Number.isNaN(parsed.getTime())) {
+    const day = String(parsed.getDate()).padStart(2, "0");
+    const month = String(parsed.getMonth() + 1).padStart(2, "0");
+    const year = parsed.getFullYear();
+    return `${day}/${month}/${year}`;
+  }
+  return value;
+}
+
+function getMaintenanceTypeTone(eventType: string): StatusTone {
+  const normalized = eventType
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+
+  if (normalized.includes("preventiv")) return "info";
+  if (normalized.includes("corretiv")) return "warn";
+  if (normalized.includes("limpez")) return "ok";
+  if (normalized.includes("troca") || normalized.includes("reparo")) return "neutral";
+  return "neutral";
+}
+
+function getErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError && err.detail.trim()) {
+    return err.detail;
+  }
+  return fallback;
+}
+
+interface ModalDialogProps {
+  titleId: string;
+  title: string;
+  description?: string;
+  disabled?: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}
+
+function ModalDialog({
+  titleId,
+  title,
+  description,
+  disabled = false,
+  onClose,
+  children,
+}: ModalDialogProps) {
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !disabled) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [disabled, onClose]);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      onClick={(event) => {
+        if (!disabled && event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[2px]"
+    >
+      <Card className="t-panel-reveal w-full max-w-md bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
+        <CardHeader className="flex-col items-start gap-1">
+          <CardTitle id={titleId}>{title}</CardTitle>
+          {description && <CardDescription>{description}</CardDescription>}
+        </CardHeader>
+        <CardContent>{children}</CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function ManutencoesSkeleton() {
+  return (
+    <div className="space-y-4" aria-busy="true" aria-label="Carregando histórico de manutenções">
+      <div className="h-9 w-80 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="h-9 w-52 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+          <div className="h-9 w-44 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+          <div className="h-9 w-72 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="h-9 w-24 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+          <div className="h-9 w-36 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+        </div>
+      </div>
+      <Card>
+        <CardContent className="space-y-3 py-5">
+          {Array.from({ length: 5 }).map((_, idx) => (
+            <div key={idx} className="h-4 w-full rounded bg-[var(--bg-subtle)] animate-pulse" />
+          ))}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+export function ManutencoesPage() {
+  const { hasRole } = useAuth();
+  const canManage = hasRole("member");
+
+  const [activeTab, setActiveTab] = useState<TabKey>("maintenance");
+  const [printers, setPrinters] = useState<PrinterApi[]>(() =>
+    isPreviewMode ? initialPrintersApi : []
+  );
+  const [maintenanceItems, setMaintenanceItems] = useState<MaintenanceHistory[]>(() =>
+    isPreviewMode ? initialMaintenanceHistory : []
+  );
+  const [maintenanceTotal, setMaintenanceTotal] = useState<number>(() =>
+    isPreviewMode ? initialMaintenanceHistory.length : 0
+  );
+  const [trashItems, setTrashItems] = useState<PrinterTrashHistory[]>(() =>
+    isPreviewMode ? initialTrashHistory : []
+  );
+  const [trashTotal, setTrashTotal] = useState<number>(() =>
+    isPreviewMode ? initialTrashHistory.length : 0
+  );
+
+  const [timeStart, setTimeStart] = useState(() => daysAgoIso(30));
+  const [timeEnd, setTimeEnd] = useState(() => daysAgoIso(0));
+  const [printerFilter, setPrinterFilter] = useState("all");
   const [searchTerm, setSearchTerm] = useState("");
 
-  const filtered = useMemo(() => {
+  const [loading, setLoading] = useState(!isPreviewMode);
+  const [hasLoaded, setHasLoaded] = useState(isPreviewMode);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [maintenanceModalOpen, setMaintenanceModalOpen] = useState(false);
+  const [editingMaintenance, setEditingMaintenance] = useState<MaintenanceHistory | null>(null);
+  const [maintenancePrinterId, setMaintenancePrinterId] = useState("");
+  const [maintenanceDate, setMaintenanceDate] = useState(() => daysAgoIso(0));
+  const [maintenanceEventType, setMaintenanceEventType] = useState("Preventiva");
+  const [maintenanceDescription, setMaintenanceDescription] = useState("");
+  const [maintenanceFormError, setMaintenanceFormError] = useState<string | null>(null);
+  const [maintenanceSubmitting, setMaintenanceSubmitting] = useState(false);
+
+  const [deletingMaintenance, setDeletingMaintenance] = useState<MaintenanceHistory | null>(null);
+  const [deleteMaintenanceError, setDeleteMaintenanceError] = useState<string | null>(null);
+  const [deleteMaintenanceSubmitting, setDeleteMaintenanceSubmitting] = useState(false);
+
+  const [trashModalOpen, setTrashModalOpen] = useState(false);
+  const [editingTrash, setEditingTrash] = useState<PrinterTrashHistory | null>(null);
+  const [trashPrinterId, setTrashPrinterId] = useState("");
+  const [trashDate, setTrashDate] = useState(() => daysAgoIso(0));
+  const [trashDescription, setTrashDescription] = useState("");
+  const [trashFormError, setTrashFormError] = useState<string | null>(null);
+  const [trashSubmitting, setTrashSubmitting] = useState(false);
+
+  const [deletingTrash, setDeletingTrash] = useState<PrinterTrashHistory | null>(null);
+  const [deleteTrashError, setDeleteTrashError] = useState<string | null>(null);
+  const [deleteTrashSubmitting, setDeleteTrashSubmitting] = useState(false);
+
+  const printersAbortRef = useRef<AbortController | null>(null);
+  const historiesAbortRef = useRef<AbortController | null>(null);
+  const hasLoadedRef = useRef(isPreviewMode);
+  const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const maintenanceTabRef = useRef<HTMLButtonElement | null>(null);
+  const trashTabRef = useRef<HTMLButtonElement | null>(null);
+
+  const parsedPrinterFilter = useMemo(() => {
+    if (printerFilter === "all") return undefined;
+    const parsed = Number(printerFilter);
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+  }, [printerFilter]);
+
+  const isInvalidDateRange = Boolean(timeStart && timeEnd && timeStart > timeEnd);
+  const isIncompleteDateRange = !timeStart || !timeEnd;
+
+  const activePreset = useMemo<PeriodPresetKey | null>(() => {
+    const today = daysAgoIso(0);
+    if (timeEnd !== today) return null;
+    for (const preset of PERIOD_PRESETS) {
+      if (timeStart === daysAgoIso(preset.days)) {
+        return preset.key;
+      }
+    }
+    return null;
+  }, [timeStart, timeEnd]);
+
+  const loadPrinters = useCallback(async () => {
+    if (isPreviewMode) return;
+
+    printersAbortRef.current?.abort();
+    const controller = new AbortController();
+    printersAbortRef.current = controller;
+
+    try {
+      const loadedPrinters = await listPrinters(undefined, controller.signal);
+      if (!controller.signal.aborted) {
+        setPrinters(loadedPrinters);
+      }
+    } catch (err) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === "AbortError")
+      ) {
+        return;
+      }
+      setNotice(getErrorMessage(err, "Não foi possível carregar a lista de impressoras."));
+    }
+  }, []);
+
+  const loadHistories = useCallback(
+    async (isInitial: boolean) => {
+      if (isPreviewMode) return;
+      if (!timeStart || !timeEnd || timeStart > timeEnd) {
+        historiesAbortRef.current?.abort();
+        setLoading(false);
+        setRefreshing(false);
+        return;
+      }
+
+      historiesAbortRef.current?.abort();
+      const controller = new AbortController();
+      historiesAbortRef.current = controller;
+
+      if (isInitial) {
+        setLoading(true);
+      } else {
+        setRefreshing(true);
+      }
+      setError(null);
+
+      try {
+        const filters = {
+          time_start: timeStart,
+          time_end: timeEnd,
+          ...(parsedPrinterFilter !== undefined ? { printer_id: parsedPrinterFilter } : {}),
+        };
+        const [loadedMaintenance, loadedTrash] = await Promise.all([
+          listMaintenanceHistory(filters, controller.signal),
+          listTrashHistory(filters, controller.signal),
+        ]);
+        if (!controller.signal.aborted) {
+          setMaintenanceItems(loadedMaintenance.historys);
+          setMaintenanceTotal(loadedMaintenance.total);
+          setTrashItems(loadedTrash.historys);
+          setTrashTotal(loadedTrash.total);
+          setHasLoaded(true);
+          hasLoadedRef.current = true;
+        }
+      } catch (err) {
+        if (
+          controller.signal.aborted ||
+          (err instanceof DOMException && err.name === "AbortError")
+        ) {
+          return;
+        }
+        setError(getErrorMessage(err, "Não foi possível carregar o histórico de manutenções."));
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [timeStart, timeEnd, parsedPrinterFilter]
+  );
+
+  useEffect(() => {
+    if (!isPreviewMode) {
+      void loadPrinters();
+    }
+    return () => {
+      printersAbortRef.current?.abort();
+      if (previewTimerRef.current) {
+        clearTimeout(previewTimerRef.current);
+      }
+    };
+  }, [loadPrinters]);
+
+  useEffect(() => {
+    if (isPreviewMode) return;
+    void loadHistories(!hasLoadedRef.current);
+    return () => {
+      historiesAbortRef.current?.abort();
+    };
+  }, [loadHistories]);
+
+  const handleRefresh = () => {
+    setNotice(null);
+    if (isPreviewMode) {
+      if (previewTimerRef.current) {
+        clearTimeout(previewTimerRef.current);
+      }
+      setRefreshing(true);
+      previewTimerRef.current = setTimeout(() => {
+        setRefreshing(false);
+      }, 300);
+      return;
+    }
+    void loadPrinters();
+    if (!isInvalidDateRange && !isIncompleteDateRange) {
+      void loadHistories(!hasLoaded);
+    }
+  };
+
+  const handleRetry = () => {
+    setNotice(null);
+    void loadPrinters();
+    if (!isInvalidDateRange && !isIncompleteDateRange) {
+      void loadHistories(!hasLoaded);
+    }
+  };
+
+  const handleSelectPreset = (days: number) => {
+    setTimeStart(daysAgoIso(days));
+    setTimeEnd(daysAgoIso(0));
+  };
+
+  const printerById = useMemo(() => {
+    const map = new Map<number, PrinterApi>();
+    for (const printer of printers) {
+      map.set(printer.id, printer);
+    }
+    return map;
+  }, [printers]);
+
+  const periodMaintenanceItems = useMemo(() => {
+    if (isInvalidDateRange || isIncompleteDateRange) return [];
+    if (!isPreviewMode) return maintenanceItems;
+    return maintenanceItems
+      .filter((item) => {
+        const itemDate = toDateInputValue(item.date);
+        if (itemDate < timeStart || itemDate > timeEnd) return false;
+        if (parsedPrinterFilter !== undefined && item.printer_id !== parsedPrinterFilter) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  }, [
+    maintenanceItems,
+    parsedPrinterFilter,
+    timeStart,
+    timeEnd,
+    isInvalidDateRange,
+    isIncompleteDateRange,
+  ]);
+
+  const periodTrashItems = useMemo(() => {
+    if (isInvalidDateRange || isIncompleteDateRange) return [];
+    if (!isPreviewMode) return trashItems;
+    return trashItems
+      .filter((item) => {
+        const itemDate = toDateInputValue(item.date);
+        if (itemDate < timeStart || itemDate > timeEnd) return false;
+        if (parsedPrinterFilter !== undefined && item.printer_id !== parsedPrinterFilter) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  }, [
+    trashItems,
+    parsedPrinterFilter,
+    timeStart,
+    timeEnd,
+    isInvalidDateRange,
+    isIncompleteDateRange,
+  ]);
+
+  const filteredMaintenanceItems = useMemo(() => {
     const term = searchTerm.toLowerCase().trim();
-    if (!term) return manutencoes;
-    return manutencoes.filter(
-      (m) =>
-        m.nome.toLowerCase().includes(term) ||
-        m.tipo.toLowerCase().includes(term) ||
-        m.tecnico.toLowerCase().includes(term) ||
-        m.status.toLowerCase().includes(term)
-    );
-  }, [manutencoes, searchTerm]);
+    if (!term) return periodMaintenanceItems;
+    return periodMaintenanceItems.filter((item) => {
+      const printerName = printerById.get(item.printer_id)?.name ?? "";
+      return (
+        String(item.id).includes(term) ||
+        printerName.toLowerCase().includes(term) ||
+        item.event_type.toLowerCase().includes(term) ||
+        formatDate(item.date).toLowerCase().includes(term) ||
+        (item.description ?? "").toLowerCase().includes(term)
+      );
+    });
+  }, [periodMaintenanceItems, printerById, searchTerm]);
+
+  const filteredTrashItems = useMemo(() => {
+    const term = searchTerm.toLowerCase().trim();
+    if (!term) return periodTrashItems;
+    return periodTrashItems.filter((item) => {
+      const printerName = printerById.get(item.printer_id)?.name ?? "";
+      return (
+        String(item.id).includes(term) ||
+        printerName.toLowerCase().includes(term) ||
+        formatDate(item.date).toLowerCase().includes(term) ||
+        (item.description ?? "").toLowerCase().includes(term)
+      );
+    });
+  }, [periodTrashItems, printerById, searchTerm]);
+
+  const maintenanceCount = isPreviewMode ? periodMaintenanceItems.length : maintenanceTotal;
+  const trashCount = isPreviewMode ? periodTrashItems.length : trashTotal;
+
+  const getDefaultPrinterId = () => {
+    if (
+      parsedPrinterFilter !== undefined &&
+      printers.some((printer) => printer.id === parsedPrinterFilter)
+    ) {
+      return String(parsedPrinterFilter);
+    }
+    return printers[0] ? String(printers[0].id) : "";
+  };
+
+  const openCreateMaintenanceModal = () => {
+    setNotice(null);
+    setEditingMaintenance(null);
+    setMaintenancePrinterId(getDefaultPrinterId());
+    setMaintenanceDate(daysAgoIso(0));
+    setMaintenanceEventType("Preventiva");
+    setMaintenanceDescription("");
+    setMaintenanceFormError(null);
+    setMaintenanceModalOpen(true);
+  };
+
+  const openEditMaintenanceModal = (item: MaintenanceHistory) => {
+    setNotice(null);
+    setEditingMaintenance(item);
+    setMaintenancePrinterId(String(item.printer_id));
+    setMaintenanceDate(toDateInputValue(item.date) || daysAgoIso(0));
+    setMaintenanceEventType(item.event_type);
+    setMaintenanceDescription(item.description ?? "");
+    setMaintenanceFormError(null);
+    setMaintenanceModalOpen(true);
+  };
+
+  const closeMaintenanceModal = () => {
+    if (maintenanceSubmitting) return;
+    setMaintenanceModalOpen(false);
+    setEditingMaintenance(null);
+    setMaintenanceFormError(null);
+  };
+
+  const notifyIfOutsideActiveFilter = (printerId: number, date: string) => {
+    const outOfPeriod =
+      Boolean(timeStart && timeEnd && !isInvalidDateRange) &&
+      (date < timeStart || date > timeEnd);
+    const outOfPrinter =
+      parsedPrinterFilter !== undefined && printerId !== parsedPrinterFilter;
+    if (outOfPeriod || outOfPrinter) {
+      setNotice(
+        "Registro salvo fora dos filtros ativos; ajuste o período ou a impressora para visualizá-lo."
+      );
+    }
+  };
+
+  const handleMaintenanceSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setMaintenanceFormError(null);
+
+    if (!editingMaintenance && printers.length === 0) {
+      setMaintenanceFormError("Cadastre uma impressora antes de registrar uma manutenção.");
+      return;
+    }
+
+    const parsedPrinterId = Number(maintenancePrinterId);
+    const trimmedDate = maintenanceDate.trim();
+    const trimmedEventType = maintenanceEventType.trim();
+    const trimmedDescription = maintenanceDescription.trim();
+
+    if (!Number.isInteger(parsedPrinterId) || parsedPrinterId <= 0) {
+      setMaintenanceFormError("Selecione uma impressora válida.");
+      return;
+    }
+    if (!trimmedDate) {
+      setMaintenanceFormError("Informe a data da manutenção.");
+      return;
+    }
+    if (!trimmedEventType) {
+      setMaintenanceFormError("Informe o tipo de evento da manutenção.");
+      return;
+    }
+
+    const payload: MaintenanceHistoryPayload = {
+      printer_id: parsedPrinterId,
+      date: trimmedDate,
+      event_type: trimmedEventType,
+      description: trimmedDescription || null,
+    };
+
+    if (isPreviewMode) {
+      if (editingMaintenance) {
+        setMaintenanceItems((prev) =>
+          prev.map((item) =>
+            item.id === editingMaintenance.id ? { ...item, ...payload } : item
+          )
+        );
+      } else {
+        setMaintenanceItems((prev) => {
+          const nextId = prev.reduce((max, item) => Math.max(max, item.id), 0) + 1;
+          return [{ id: nextId, ...payload }, ...prev];
+        });
+      }
+      setMaintenanceModalOpen(false);
+      setEditingMaintenance(null);
+      notifyIfOutsideActiveFilter(payload.printer_id, payload.date);
+      return;
+    }
+
+    setMaintenanceSubmitting(true);
+    try {
+      if (editingMaintenance) {
+        await updateMaintenanceHistory(editingMaintenance.id, payload);
+      } else {
+        await createMaintenanceHistory(payload);
+      }
+      setMaintenanceModalOpen(false);
+      setEditingMaintenance(null);
+      notifyIfOutsideActiveFilter(payload.printer_id, payload.date);
+      if (!isInvalidDateRange && !isIncompleteDateRange) {
+        void loadHistories(false);
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        setMaintenanceModalOpen(false);
+        setEditingMaintenance(null);
+        setNotice("Registro de manutenção não encontrado no servidor; a lista foi atualizada.");
+        void loadHistories(false);
+        return;
+      }
+      setMaintenanceFormError(
+        getErrorMessage(err, "Não foi possível salvar o registro de manutenção.")
+      );
+    } finally {
+      setMaintenanceSubmitting(false);
+    }
+  };
+
+  const openDeleteMaintenanceModal = (item: MaintenanceHistory) => {
+    setNotice(null);
+    setDeletingMaintenance(item);
+    setDeleteMaintenanceError(null);
+  };
+
+  const closeDeleteMaintenanceModal = () => {
+    if (deleteMaintenanceSubmitting) return;
+    setDeletingMaintenance(null);
+    setDeleteMaintenanceError(null);
+  };
+
+  const handleConfirmDeleteMaintenance = async () => {
+    if (!deletingMaintenance) return;
+
+    if (isPreviewMode) {
+      setMaintenanceItems((prev) =>
+        prev.filter((item) => item.id !== deletingMaintenance.id)
+      );
+      setDeletingMaintenance(null);
+      return;
+    }
+
+    setDeleteMaintenanceSubmitting(true);
+    setDeleteMaintenanceError(null);
+    try {
+      await deleteMaintenanceHistory(deletingMaintenance.id);
+      setDeletingMaintenance(null);
+      if (!isInvalidDateRange && !isIncompleteDateRange) {
+        void loadHistories(false);
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        setDeletingMaintenance(null);
+        setNotice("Registro de manutenção não encontrado no servidor; a lista foi atualizada.");
+        void loadHistories(false);
+        return;
+      }
+      setDeleteMaintenanceError(
+        getErrorMessage(err, "Não foi possível excluir o registro de manutenção.")
+      );
+    } finally {
+      setDeleteMaintenanceSubmitting(false);
+    }
+  };
+
+  const openCreateTrashModal = () => {
+    setNotice(null);
+    setEditingTrash(null);
+    setTrashPrinterId(getDefaultPrinterId());
+    setTrashDate(daysAgoIso(0));
+    setTrashDescription("");
+    setTrashFormError(null);
+    setTrashModalOpen(true);
+  };
+
+  const openEditTrashModal = (item: PrinterTrashHistory) => {
+    setNotice(null);
+    setEditingTrash(item);
+    setTrashPrinterId(String(item.printer_id));
+    setTrashDate(toDateInputValue(item.date) || daysAgoIso(0));
+    setTrashDescription(item.description ?? "");
+    setTrashFormError(null);
+    setTrashModalOpen(true);
+  };
+
+  const closeTrashModal = () => {
+    if (trashSubmitting) return;
+    setTrashModalOpen(false);
+    setEditingTrash(null);
+    setTrashFormError(null);
+  };
+
+  const handleTrashSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setTrashFormError(null);
+
+    if (!editingTrash && printers.length === 0) {
+      setTrashFormError("Cadastre uma impressora antes de registrar uma limpeza.");
+      return;
+    }
+
+    const parsedPrinterId = Number(trashPrinterId);
+    const trimmedDate = trashDate.trim();
+    const trimmedDescription = trashDescription.trim();
+
+    if (!Number.isInteger(parsedPrinterId) || parsedPrinterId <= 0) {
+      setTrashFormError("Selecione uma impressora válida.");
+      return;
+    }
+    if (!trimmedDate) {
+      setTrashFormError("Informe a data da limpeza.");
+      return;
+    }
+
+    const payload: PrinterTrashHistoryPayload = {
+      printer_id: parsedPrinterId,
+      date: trimmedDate,
+      description: trimmedDescription || null,
+    };
+
+    if (isPreviewMode) {
+      if (editingTrash) {
+        setTrashItems((prev) =>
+          prev.map((item) => (item.id === editingTrash.id ? { ...item, ...payload } : item))
+        );
+      } else {
+        setTrashItems((prev) => {
+          const nextId = prev.reduce((max, item) => Math.max(max, item.id), 0) + 1;
+          return [{ id: nextId, ...payload }, ...prev];
+        });
+      }
+      setTrashModalOpen(false);
+      setEditingTrash(null);
+      notifyIfOutsideActiveFilter(payload.printer_id, payload.date);
+      return;
+    }
+
+    setTrashSubmitting(true);
+    try {
+      if (editingTrash) {
+        await updateTrashHistory(editingTrash.id, payload);
+      } else {
+        await createTrashHistory(payload);
+      }
+      setTrashModalOpen(false);
+      setEditingTrash(null);
+      notifyIfOutsideActiveFilter(payload.printer_id, payload.date);
+      if (!isInvalidDateRange && !isIncompleteDateRange) {
+        void loadHistories(false);
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        setTrashModalOpen(false);
+        setEditingTrash(null);
+        setNotice("Registro de limpeza não encontrado no servidor; a lista foi atualizada.");
+        void loadHistories(false);
+        return;
+      }
+      setTrashFormError(
+        getErrorMessage(err, "Não foi possível salvar o registro de limpeza.")
+      );
+    } finally {
+      setTrashSubmitting(false);
+    }
+  };
+
+  const openDeleteTrashModal = (item: PrinterTrashHistory) => {
+    setNotice(null);
+    setDeletingTrash(item);
+    setDeleteTrashError(null);
+  };
+
+  const closeDeleteTrashModal = () => {
+    if (deleteTrashSubmitting) return;
+    setDeletingTrash(null);
+    setDeleteTrashError(null);
+  };
+
+  const handleConfirmDeleteTrash = async () => {
+    if (!deletingTrash) return;
+
+    if (isPreviewMode) {
+      setTrashItems((prev) => prev.filter((item) => item.id !== deletingTrash.id));
+      setDeletingTrash(null);
+      return;
+    }
+
+    setDeleteTrashSubmitting(true);
+    setDeleteTrashError(null);
+    try {
+      await deleteTrashHistory(deletingTrash.id);
+      setDeletingTrash(null);
+      if (!isInvalidDateRange && !isIncompleteDateRange) {
+        void loadHistories(false);
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        setDeletingTrash(null);
+        setNotice("Registro de limpeza não encontrado no servidor; a lista foi atualizada.");
+        void loadHistories(false);
+        return;
+      }
+      setDeleteTrashError(
+        getErrorMessage(err, "Não foi possível excluir o registro de limpeza.")
+      );
+    } finally {
+      setDeleteTrashSubmitting(false);
+    }
+  };
+
+  const handleTabKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+      event.preventDefault();
+      const nextTab: TabKey = activeTab === "maintenance" ? "trash" : "maintenance";
+      setActiveTab(nextTab);
+      if (nextTab === "maintenance") {
+        maintenanceTabRef.current?.focus();
+      } else {
+        trashTabRef.current?.focus();
+      }
+    }
+  };
+
+  const isInitialLoading = !isPreviewMode && loading && !hasLoaded;
+
+  if (isInitialLoading) {
+    return <ManutencoesSkeleton />;
+  }
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-xs">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
-          <Input
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Buscar manutenção..."
-            aria-label="Buscar manutenção"
-            className="pl-9"
-          />
-        </div>
-        <Button
-          variant="primary"
-          onClick={onAddManutencao || (() => alert("Modal para agendar manutenção"))}
-        >
-          <Plus />
-          <span>Agendar manutenção</span>
-        </Button>
-      </div>
+      {!isPreviewMode && error && (
+        <Card>
+          <CardContent className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 py-4">
+            <div className="space-y-0.5">
+              <p className="text-sm font-medium text-[var(--text-primary)]">
+                Não foi possível carregar o histórico de manutenções
+              </p>
+              <p className="text-xs text-[var(--text-secondary)]">{error}</p>
+            </div>
+            <Button type="button" variant="secondary" size="sm" onClick={handleRetry}>
+              Tentar novamente
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
-      <Card>
-        <CardContent className="p-0">
-          {filtered.length === 0 ? (
-            <EmptyState message="Nenhuma manutenção encontrada." />
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-[13px] border-collapse">
-                <thead>
-                  <tr className="border-b border-[var(--border)]">
-                    <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
-                      ID
-                    </th>
-                    <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
-                      Impressora
-                    </th>
-                    <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
-                      Tipo
-                    </th>
-                    <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
-                      Data
-                    </th>
-                    <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
-                      Técnico
-                    </th>
-                    <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
-                      Status
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.map((m) => (
-                    <tr
-                      key={m.id}
-                      className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
-                    >
-                      <td className="py-3 px-4 font-mono text-xs text-[var(--text-muted)] tabular-nums">
-                        {m.id}
-                      </td>
-                      <td className="py-3 px-4 font-medium text-[var(--text-primary)]">{m.nome}</td>
-                      <td className="py-3 px-4 text-[var(--text-secondary)]">{m.tipo}</td>
-                      <td className="py-3 px-4 text-[var(--text-secondary)] tabular-nums">
-                        {m.data}
-                      </td>
-                      <td className="py-3 px-4 text-[var(--text-secondary)]">{m.tecnico}</td>
-                      <td className="py-3 px-4">
-                        <Badge tone={manutencaoStatusTone[m.status] ?? "neutral"} dot>
-                          {m.status}
-                        </Badge>
-                      </td>
-                    </tr>
+      {notice && (
+        <div
+          role="status"
+          className="t-text-swap flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-4 py-3 text-xs text-[var(--text-secondary)]"
+        >
+          <span>{notice}</span>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setNotice(null)}>
+            Dispensar
+          </Button>
+        </div>
+      )}
+
+      {(isPreviewMode || hasLoaded) && (
+        <>
+          <div className="flex items-center justify-between gap-3">
+            <div
+              role="tablist"
+              aria-label="Seções de manutenção e limpeza"
+              onKeyDown={handleTabKeyDown}
+              className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)]"
+            >
+              <button
+                ref={maintenanceTabRef}
+                id="tab-maintenance"
+                type="button"
+                role="tab"
+                tabIndex={activeTab === "maintenance" ? 0 : -1}
+                aria-selected={activeTab === "maintenance"}
+                aria-controls="panel-maintenance"
+                onClick={() => setActiveTab("maintenance")}
+                className={cn(
+                  "t-press inline-flex items-center gap-2 h-8 px-3 rounded-md text-xs font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
+                  activeTab === "maintenance"
+                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border)]"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent"
+                )}
+              >
+                <span>Manutenções</span>
+                <span className="tabular-nums text-[11px] text-[var(--text-muted)]">
+                  {maintenanceCount}
+                </span>
+              </button>
+              <button
+                ref={trashTabRef}
+                id="tab-trash"
+                type="button"
+                role="tab"
+                tabIndex={activeTab === "trash" ? 0 : -1}
+                aria-selected={activeTab === "trash"}
+                aria-controls="panel-trash"
+                onClick={() => setActiveTab("trash")}
+                className={cn(
+                  "t-press inline-flex items-center gap-2 h-8 px-3 rounded-md text-xs font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
+                  activeTab === "trash"
+                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border)]"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent"
+                )}
+              >
+                <span>Limpeza de Lixeira</span>
+                <span className="tabular-nums text-[11px] text-[var(--text-muted)]">
+                  {trashCount}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+              <div className="relative flex-1 min-w-[180px] sm:max-w-[220px]">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
+                <Input
+                  value={searchTerm}
+                  onChange={(event) => setSearchTerm(event.target.value)}
+                  placeholder={
+                    activeTab === "maintenance"
+                      ? "Buscar manutenção..."
+                      : "Buscar limpeza..."
+                  }
+                  aria-label={
+                    activeTab === "maintenance"
+                      ? "Buscar manutenção"
+                      : "Buscar limpeza de lixeira"
+                  }
+                  className="pl-9"
+                />
+              </div>
+
+              <div className="w-full sm:w-48">
+                <NativeSelect
+                  value={printerFilter}
+                  onChange={(event) => setPrinterFilter(event.target.value)}
+                  aria-label="Filtrar por impressora"
+                >
+                  <option value="all">Todas as impressoras</option>
+                  {printers.map((printer) => (
+                    <option key={printer.id} value={String(printer.id)}>
+                      {printer.name}
+                    </option>
                   ))}
-                </tbody>
-              </table>
+                </NativeSelect>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div
+                  role="group"
+                  aria-label="Período rápido"
+                  className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)]"
+                >
+                  {PERIOD_PRESETS.map((preset) => {
+                    const selected = activePreset === preset.key;
+                    return (
+                      <button
+                        key={preset.key}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => handleSelectPreset(preset.days)}
+                        className={cn(
+                          "t-press h-8 px-2.5 rounded-md text-xs font-medium tabular-nums cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
+                          selected
+                            ? "bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border)]"
+                            : "text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent"
+                        )}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    type="date"
+                    value={timeStart}
+                    onChange={(event) => setTimeStart(event.target.value)}
+                    aria-label="Data inicial"
+                    className="w-36 tabular-nums"
+                  />
+                  <span className="text-xs text-[var(--text-muted)]">até</span>
+                  <Input
+                    type="date"
+                    value={timeEnd}
+                    onChange={(event) => setTimeEnd(event.target.value)}
+                    aria-label="Data final"
+                    className="w-36 tabular-nums"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={handleRefresh}
+                disabled={refreshing}
+              >
+                <RefreshCw className={cn("w-3.5 h-3.5", refreshing && "animate-spin")} />
+                <span>Atualizar</span>
+              </Button>
+              {canManage && (
+                <Button
+                  type="button"
+                  variant="primary"
+                  onClick={
+                    activeTab === "maintenance"
+                      ? openCreateMaintenanceModal
+                      : openCreateTrashModal
+                  }
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>
+                    {activeTab === "maintenance" ? "Nova manutenção" : "Registrar limpeza"}
+                  </span>
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {isInvalidDateRange && (
+            <div
+              role="alert"
+              className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-warn-bg)] text-[var(--status-warn)]"
+            >
+              A data inicial não pode ser maior que a data final. Ajuste o período para consultar o histórico.
             </div>
           )}
-        </CardContent>
-      </Card>
+
+          {!isInvalidDateRange && isIncompleteDateRange && (
+            <div
+              role="alert"
+              className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-warn-bg)] text-[var(--status-warn)]"
+            >
+              Informe a data inicial e a data final para consultar o histórico.
+            </div>
+          )}
+
+          {!isInvalidDateRange && !isIncompleteDateRange && (isPreviewMode || !error) && (
+            activeTab === "maintenance" ? (
+            <div
+              id="panel-maintenance"
+              role="tabpanel"
+              aria-labelledby="tab-maintenance"
+              className="space-y-3"
+            >
+              <Card>
+                <CardContent className="p-0">
+                  {filteredMaintenanceItems.length === 0 ? (
+                    <EmptyState
+                      message={
+                        searchTerm.trim()
+                          ? `Nenhuma manutenção encontrada para "${searchTerm.trim()}".`
+                          : "Nenhuma manutenção registrada no período selecionado."
+                      }
+                    />
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-[13px] border-collapse">
+                        <thead>
+                          <tr className="border-b border-[var(--border)]">
+                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
+                              ID
+                            </th>
+                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
+                              Impressora
+                            </th>
+                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
+                              Tipo
+                            </th>
+                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
+                              Data
+                            </th>
+                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
+                              Descrição
+                            </th>
+                            {canManage && (
+                              <th className="text-right py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
+                                Ações
+                              </th>
+                            )}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredMaintenanceItems.map((item) => {
+                            const printerName =
+                              printerById.get(item.printer_id)?.name ??
+                              `Impressora #${item.printer_id}`;
+
+                            return (
+                              <tr
+                                key={item.id}
+                                className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
+                              >
+                                <td className="py-3 px-4 font-mono text-xs text-[var(--text-muted)] tabular-nums">
+                                  {item.id}
+                                </td>
+                                <td className="py-3 px-4 font-medium text-[var(--text-primary)]">
+                                  {printerName}
+                                </td>
+                                <td className="py-3 px-4">
+                                  <Badge tone={getMaintenanceTypeTone(item.event_type)} dot>
+                                    {item.event_type}
+                                  </Badge>
+                                </td>
+                                <td className="py-3 px-4 text-[var(--text-secondary)] tabular-nums">
+                                  {formatDate(item.date)}
+                                </td>
+                                <td className="py-3 px-4 text-[var(--text-secondary)]">
+                                  {item.description?.trim() || "—"}
+                                </td>
+                                {canManage && (
+                                  <td className="py-3 px-4">
+                                    <div className="flex items-center justify-end gap-1">
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon-sm"
+                                        aria-label={`Editar manutenção ${item.id} de ${printerName}`}
+                                        onClick={() => openEditMaintenanceModal(item)}
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" />
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon-sm"
+                                        aria-label={`Excluir manutenção ${item.id} de ${printerName}`}
+                                        onClick={() => openDeleteMaintenanceModal(item)}
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5 text-[var(--status-danger)]" />
+                                      </Button>
+                                    </div>
+                                  </td>
+                                )}
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              {!isPreviewMode && maintenanceTotal > maintenanceItems.length && (
+                <p className="text-xs text-[var(--text-muted)] tabular-nums">
+                  Exibindo {maintenanceItems.length} de {maintenanceTotal} registros no período selecionado.
+                </p>
+              )}
+            </div>
+          ) : (
+            <div
+              id="panel-trash"
+              role="tabpanel"
+              aria-labelledby="tab-trash"
+              className="space-y-3"
+            >
+              <Card>
+                <CardContent className="p-0">
+                  {filteredTrashItems.length === 0 ? (
+                    <EmptyState
+                      message={
+                        searchTerm.trim()
+                          ? `Nenhuma limpeza encontrada para "${searchTerm.trim()}".`
+                          : "Nenhuma limpeza de lixeira registrada no período selecionado."
+                      }
+                    />
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-[13px] border-collapse">
+                        <thead>
+                          <tr className="border-b border-[var(--border)]">
+                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
+                              ID
+                            </th>
+                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
+                              Impressora
+                            </th>
+                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
+                              Data
+                            </th>
+                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
+                              Descrição
+                            </th>
+                            {canManage && (
+                              <th className="text-right py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
+                                Ações
+                              </th>
+                            )}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredTrashItems.map((item) => {
+                            const printerName =
+                              printerById.get(item.printer_id)?.name ??
+                              `Impressora #${item.printer_id}`;
+
+                            return (
+                              <tr
+                                key={item.id}
+                                className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
+                              >
+                                <td className="py-3 px-4 font-mono text-xs text-[var(--text-muted)] tabular-nums">
+                                  {item.id}
+                                </td>
+                                <td className="py-3 px-4 font-medium text-[var(--text-primary)]">
+                                  {printerName}
+                                </td>
+                                <td className="py-3 px-4 text-[var(--text-secondary)] tabular-nums">
+                                  {formatDate(item.date)}
+                                </td>
+                                <td className="py-3 px-4 text-[var(--text-secondary)]">
+                                  {item.description?.trim() || "—"}
+                                </td>
+                                {canManage && (
+                                  <td className="py-3 px-4">
+                                    <div className="flex items-center justify-end gap-1">
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon-sm"
+                                        aria-label={`Editar limpeza ${item.id} de ${printerName}`}
+                                        onClick={() => openEditTrashModal(item)}
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" />
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon-sm"
+                                        aria-label={`Excluir limpeza ${item.id} de ${printerName}`}
+                                        onClick={() => openDeleteTrashModal(item)}
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5 text-[var(--status-danger)]" />
+                                      </Button>
+                                    </div>
+                                  </td>
+                                )}
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              {!isPreviewMode && trashTotal > trashItems.length && (
+                <p className="text-xs text-[var(--text-muted)] tabular-nums">
+                  Exibindo {trashItems.length} de {trashTotal} registros no período selecionado.
+                </p>
+              )}
+            </div>
+          ))}
+        </>
+      )}
+
+      {maintenanceModalOpen && (
+        <ModalDialog
+          titleId="maintenance-modal-title"
+          title={editingMaintenance ? "Editar manutenção" : "Nova manutenção"}
+          description="Registre a intervenção técnica realizada na impressora."
+          disabled={maintenanceSubmitting}
+          onClose={closeMaintenanceModal}
+        >
+          <form onSubmit={handleMaintenanceSubmit} className="space-y-4" noValidate>
+            {maintenanceFormError && (
+              <div
+                role="alert"
+                className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+              >
+                {maintenanceFormError}
+              </div>
+            )}
+
+            {!editingMaintenance && printers.length === 0 && (
+              <div
+                role="status"
+                className="rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-warn-bg)] text-[var(--status-warn)]"
+              >
+                Nenhuma impressora cadastrada. Cadastre uma impressora antes de continuar.
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="maintenance-printer"
+                className="block text-xs font-medium text-[var(--text-secondary)]"
+              >
+                Impressora
+              </label>
+              <NativeSelect
+                id="maintenance-printer"
+                required
+                disabled={maintenanceSubmitting || (!editingMaintenance && printers.length === 0)}
+                value={maintenancePrinterId}
+                onChange={(event) => setMaintenancePrinterId(event.target.value)}
+              >
+                {editingMaintenance &&
+                  !printers.some((printer) => printer.id === editingMaintenance.printer_id) && (
+                    <option value={String(editingMaintenance.printer_id)}>
+                      Impressora #{editingMaintenance.printer_id}
+                    </option>
+                  )}
+                {!editingMaintenance && printers.length === 0 ? (
+                  <option value="">Nenhuma impressora cadastrada</option>
+                ) : (
+                  printers.map((printer) => (
+                    <option key={printer.id} value={String(printer.id)}>
+                      {printer.name}
+                    </option>
+                  ))
+                )}
+              </NativeSelect>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="maintenance-date"
+                className="block text-xs font-medium text-[var(--text-secondary)]"
+              >
+                Data
+              </label>
+              <Input
+                id="maintenance-date"
+                type="date"
+                required
+                disabled={maintenanceSubmitting}
+                value={maintenanceDate}
+                onChange={(event) => setMaintenanceDate(event.target.value)}
+                className="tabular-nums"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="maintenance-event-type"
+                className="block text-xs font-medium text-[var(--text-secondary)]"
+              >
+                Tipo de evento
+              </label>
+              <Input
+                id="maintenance-event-type"
+                type="text"
+                list="maintenance-event-type-options"
+                required
+                disabled={maintenanceSubmitting}
+                value={maintenanceEventType}
+                onChange={(event) => setMaintenanceEventType(event.target.value)}
+                placeholder="Ex.: Preventiva"
+              />
+              <datalist id="maintenance-event-type-options">
+                {MAINTENANCE_TYPE_SUGGESTIONS.map((option) => (
+                  <option key={option} value={option} />
+                ))}
+              </datalist>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="maintenance-description"
+                className="block text-xs font-medium text-[var(--text-secondary)]"
+              >
+                Descrição
+              </label>
+              <textarea
+                id="maintenance-description"
+                disabled={maintenanceSubmitting}
+                value={maintenanceDescription}
+                onChange={(event) => setMaintenanceDescription(event.target.value)}
+                placeholder="Opcional: detalhes do serviço realizado"
+                className={TEXTAREA_CLASSES}
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={maintenanceSubmitting}
+                onClick={closeMaintenanceModal}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={maintenanceSubmitting || (!editingMaintenance && printers.length === 0)}
+              >
+                {maintenanceSubmitting ? "Salvando..." : "Salvar"}
+              </Button>
+            </div>
+          </form>
+        </ModalDialog>
+      )}
+
+      {deletingMaintenance && (
+        <ModalDialog
+          titleId="delete-maintenance-modal-title"
+          title="Excluir manutenção"
+          description={`Tem certeza que deseja excluir o registro de manutenção #${deletingMaintenance.id} (${printerById.get(deletingMaintenance.printer_id)?.name ?? `Impressora #${deletingMaintenance.printer_id}`} em ${formatDate(deletingMaintenance.date)})? Esta ação não pode ser desfeita.`}
+          disabled={deleteMaintenanceSubmitting}
+          onClose={closeDeleteMaintenanceModal}
+        >
+          <div className="space-y-4">
+            {deleteMaintenanceError && (
+              <div
+                role="alert"
+                className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+              >
+                {deleteMaintenanceError}
+              </div>
+            )}
+            <div className="flex items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={deleteMaintenanceSubmitting}
+                onClick={closeDeleteMaintenanceModal}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={deleteMaintenanceSubmitting}
+                onClick={() => void handleConfirmDeleteMaintenance()}
+              >
+                {deleteMaintenanceSubmitting ? "Excluindo..." : "Excluir"}
+              </Button>
+            </div>
+          </div>
+        </ModalDialog>
+      )}
+
+      {trashModalOpen && (
+        <ModalDialog
+          titleId="trash-modal-title"
+          title={editingTrash ? "Editar limpeza de lixeira" : "Registrar limpeza"}
+          description="Informe a data e a impressora em que o reservatório de resíduos foi limpo."
+          disabled={trashSubmitting}
+          onClose={closeTrashModal}
+        >
+          <form onSubmit={handleTrashSubmit} className="space-y-4" noValidate>
+            {trashFormError && (
+              <div
+                role="alert"
+                className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+              >
+                {trashFormError}
+              </div>
+            )}
+
+            {!editingTrash && printers.length === 0 && (
+              <div
+                role="status"
+                className="rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-warn-bg)] text-[var(--status-warn)]"
+              >
+                Nenhuma impressora cadastrada. Cadastre uma impressora antes de continuar.
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="trash-printer"
+                className="block text-xs font-medium text-[var(--text-secondary)]"
+              >
+                Impressora
+              </label>
+              <NativeSelect
+                id="trash-printer"
+                required
+                disabled={trashSubmitting || (!editingTrash && printers.length === 0)}
+                value={trashPrinterId}
+                onChange={(event) => setTrashPrinterId(event.target.value)}
+              >
+                {editingTrash &&
+                  !printers.some((printer) => printer.id === editingTrash.printer_id) && (
+                    <option value={String(editingTrash.printer_id)}>
+                      Impressora #{editingTrash.printer_id}
+                    </option>
+                  )}
+                {!editingTrash && printers.length === 0 ? (
+                  <option value="">Nenhuma impressora cadastrada</option>
+                ) : (
+                  printers.map((printer) => (
+                    <option key={printer.id} value={String(printer.id)}>
+                      {printer.name}
+                    </option>
+                  ))
+                )}
+              </NativeSelect>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="trash-date"
+                className="block text-xs font-medium text-[var(--text-secondary)]"
+              >
+                Data
+              </label>
+              <Input
+                id="trash-date"
+                type="date"
+                required
+                disabled={trashSubmitting}
+                value={trashDate}
+                onChange={(event) => setTrashDate(event.target.value)}
+                className="tabular-nums"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="trash-description"
+                className="block text-xs font-medium text-[var(--text-secondary)]"
+              >
+                Descrição
+              </label>
+              <textarea
+                id="trash-description"
+                disabled={trashSubmitting}
+                value={trashDescription}
+                onChange={(event) => setTrashDescription(event.target.value)}
+                placeholder="Opcional: observações sobre a limpeza"
+                className={TEXTAREA_CLASSES}
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={trashSubmitting}
+                onClick={closeTrashModal}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={trashSubmitting || (!editingTrash && printers.length === 0)}
+              >
+                {trashSubmitting ? "Salvando..." : "Salvar"}
+              </Button>
+            </div>
+          </form>
+        </ModalDialog>
+      )}
+
+      {deletingTrash && (
+        <ModalDialog
+          titleId="delete-trash-modal-title"
+          title="Excluir registro de limpeza"
+          description={`Tem certeza que deseja excluir o registro de limpeza #${deletingTrash.id} (${printerById.get(deletingTrash.printer_id)?.name ?? `Impressora #${deletingTrash.printer_id}`} em ${formatDate(deletingTrash.date)})? Esta ação não pode ser desfeita.`}
+          disabled={deleteTrashSubmitting}
+          onClose={closeDeleteTrashModal}
+        >
+          <div className="space-y-4">
+            {deleteTrashError && (
+              <div
+                role="alert"
+                className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+              >
+                {deleteTrashError}
+              </div>
+            )}
+            <div className="flex items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={deleteTrashSubmitting}
+                onClick={closeDeleteTrashModal}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={deleteTrashSubmitting}
+                onClick={() => void handleConfirmDeleteTrash()}
+              >
+                {deleteTrashSubmitting ? "Excluindo..." : "Excluir"}
+              </Button>
+            </div>
+          </div>
+        </ModalDialog>
+      )}
     </div>
   );
 }

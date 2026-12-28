@@ -131,17 +131,11 @@ function AppShell() {
 
                 {activePage === "suprimentos" && <SuprimentosPage />}
 
-                {activePage === "manutencoes" && (
-                  <ManutencoesPage manutencoes={manutencoes} />
-                )}
+                {activePage === "manutencoes" && <ManutencoesPage />}
 
-                {activePage === "recargas" && (
-                  <RecargasPage recargas={recargas} />
-                )}
+                {activePage === "recargas" && <RecargasPage />}
 
-                {activePage === "alertas" && (
-                  <AlertasPage alertas={alertas} />
-                )}
+                {activePage === "alertas" && <AlertasPage />}
 
                 {activePage === "relatorios" && (
                   <RelatoriosPage
