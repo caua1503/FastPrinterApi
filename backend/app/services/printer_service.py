@@ -1,26 +1,145 @@
+import logging
 from http import HTTPStatus
+from typing import Optional
 
+import redis.asyncio as redis
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.helpers.redis_helper import redis_delete_value, redis_get_value_pydantic, redis_set_value_pydantic
 from app.models.department_model import Department
 from app.models.printer_model import Printer, Status
 from app.models.supply_model import Supply
 from app.schemas.filter_schema import FilterPrinterDefault, OrderBy, OrderByFieldPrinter
 from app.schemas.printer_schema import (
+    BrandSuggestionSchema,
     DepartmentIdSchema,
     FullPrinterPublicSchema,
     FullPrinterSchema,
     FullPrinterSchemaDB,
     FullPrinterUpdateSchema,
     ListFullPrinterPublicSchema,
+    ModelSuggestionSchema,
+    NameSuggestionSchema,
     PrinterConnectionType,
+    PrinterSuggestionsSchema,
     StatusIdSchema,
     SupplyIdSchema,
 )
+
+logger = logging.getLogger(__name__)
+
+PRINTER_SUGGESTIONS_CACHE_KEY = "printer:suggestions:v1"
+PRINTER_SUGGESTIONS_CACHE_TTL_SECONDS = 300
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+async def _get_suggestions_cache(redis_client: Optional[redis.Redis] = None) -> Optional[PrinterSuggestionsSchema]:
+    try:
+        cached = await redis_get_value_pydantic(
+            PRINTER_SUGGESTIONS_CACHE_KEY,
+            PrinterSuggestionsSchema,
+            redis_client=redis_client,
+        )
+        if isinstance(cached, PrinterSuggestionsSchema):
+            return cached
+    except Exception:
+        logger.warning("Failed to read printer suggestions cache from Redis", exc_info=True)
+    return None
+
+
+async def _set_suggestions_cache(
+    suggestions: PrinterSuggestionsSchema,
+    redis_client: Optional[redis.Redis] = None,
+) -> None:
+    try:
+        await redis_set_value_pydantic(
+            PRINTER_SUGGESTIONS_CACHE_KEY,
+            suggestions,
+            redis_client=redis_client,
+            ex=PRINTER_SUGGESTIONS_CACHE_TTL_SECONDS,
+        )
+    except Exception:
+        logger.warning("Failed to write printer suggestions cache to Redis", exc_info=True)
+
+
+async def _invalidate_suggestions_cache(redis_client: Optional[redis.Redis] = None) -> None:
+    try:
+        await redis_delete_value(PRINTER_SUGGESTIONS_CACHE_KEY, redis_client=redis_client)
+    except Exception:
+        logger.warning("Failed to invalidate printer suggestions cache in Redis", exc_info=True)
+
+
+async def _resolve_canonical_brand(session: AsyncSession, brand: str, exclude_id: Optional[int] = None) -> str:
+    stmt = select(Printer.brand).where(func.lower(Printer.brand) == func.lower(brand))
+    if exclude_id is not None:
+        stmt = stmt.where(Printer.id != exclude_id)
+    existing = await session.scalar(stmt.order_by(Printer.id.asc()).limit(1))
+    return existing if existing is not None else brand
+
+
+async def _resolve_canonical_model(
+    session: AsyncSession,
+    model: str,
+    brand: str,
+    exclude_id: Optional[int] = None,
+) -> str:
+    stmt = select(Printer.model).where(func.lower(Printer.model) == func.lower(model))
+    if exclude_id is not None:
+        stmt = stmt.where(Printer.id != exclude_id)
+    existing = await session.scalar(
+        stmt.order_by(case((func.lower(Printer.brand) == func.lower(brand), 0), else_=1), Printer.id.asc()).limit(1)
+    )
+    return existing if existing is not None else model
+
+
+async def get_printer_suggestions(
+    session: AsyncSession,
+    redis_client: Optional[redis.Redis] = None,
+) -> PrinterSuggestionsSchema:
+    cached = await _get_suggestions_cache(redis_client=redis_client)
+    if cached is not None:
+        return cached
+
+    brand_count = func.count(Printer.id).label("count")
+    brands_rows = (
+        await session.execute(
+            select(Printer.brand, brand_count)
+            .group_by(Printer.brand)
+            .order_by(brand_count.desc(), func.lower(Printer.brand).asc())
+        )
+    ).all()
+
+    model_count = func.count(Printer.id).label("count")
+    models_rows = (
+        await session.execute(
+            select(Printer.model, Printer.brand, model_count)
+            .group_by(Printer.brand, Printer.model)
+            .order_by(model_count.desc(), func.lower(Printer.model).asc(), func.lower(Printer.brand).asc())
+        )
+    ).all()
+
+    names_rows = (
+        await session.execute(
+            select(Printer.name, Printer.brand, Printer.model).order_by(
+                func.lower(Printer.name).asc(), Printer.id.asc()
+            )
+        )
+    ).all()
+
+    suggestions = PrinterSuggestionsSchema(
+        brands=[BrandSuggestionSchema(value=row.brand, count=row.count) for row in brands_rows],
+        models=[ModelSuggestionSchema(value=row.model, brand=row.brand, count=row.count) for row in models_rows],
+        names=[NameSuggestionSchema(value=row.name, brand=row.brand, model=row.model) for row in names_rows],
+    )
+    await _set_suggestions_cache(suggestions, redis_client=redis_client)
+    return suggestions
 
 
 def _validate_effective_connection(connection_type: str, ip: str | None, host_name: str | None) -> None:
@@ -55,7 +174,11 @@ async def _validate_printer_fks(
                 raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=detail)
 
 
-async def create_printer(session: AsyncSession, printer: FullPrinterSchema):
+async def create_printer(
+    session: AsyncSession,
+    printer: FullPrinterSchema,
+    redis_client: Optional[redis.Redis] = None,
+):
     if printer.connection_type == PrinterConnectionType.network and printer.ip is not None:
         existing_printer = await session.scalar(
             select(Printer).where(
@@ -77,12 +200,15 @@ async def create_printer(session: AsyncSession, printer: FullPrinterSchema):
         supply_id=printer.supply_id,
     )
 
+    canonical_brand = await _resolve_canonical_brand(session, printer.brand)
+    canonical_model = await _resolve_canonical_model(session, printer.model, canonical_brand)
+
     db_printer = Printer(
         supply_id=printer.supply_id,
         status_id=printer.status_id,
         name=printer.name,
-        brand=printer.brand,
-        model=printer.model,
+        brand=canonical_brand,
+        model=canonical_model,
         connection_type=printer.connection_type.value,
         ip=printer.ip,
         host_name=printer.host_name,
@@ -100,6 +226,7 @@ async def create_printer(session: AsyncSession, printer: FullPrinterSchema):
     except IntegrityError as exc:
         await session.rollback()
         raise HTTPException(status_code=HTTPStatus.CONFLICT, detail="Printer integrity error") from exc
+    await _invalidate_suggestions_cache(redis_client=redis_client)
     await session.refresh(db_printer)
 
     return FullPrinterSchemaDB.model_validate(db_printer)
@@ -114,6 +241,23 @@ async def get_printers(session: AsyncSession, filters: FilterPrinterDefault):
         query = query.filter(Printer.supply_id == filters.supply_id)
     if filters.department_id:
         query = query.filter(Printer.department_id == filters.department_id)
+    if filters.brand and filters.brand.strip():
+        brand_pattern = f"%{_escape_like(filters.brand.strip())}%"
+        query = query.filter(Printer.brand.ilike(brand_pattern, escape="\\"))
+    if filters.model and filters.model.strip():
+        model_pattern = f"%{_escape_like(filters.model.strip())}%"
+        query = query.filter(Printer.model.ilike(model_pattern, escape="\\"))
+    if filters.search and filters.search.strip():
+        search_pattern = f"%{_escape_like(filters.search.strip())}%"
+        query = query.filter(
+            or_(
+                Printer.name.ilike(search_pattern, escape="\\"),
+                Printer.brand.ilike(search_pattern, escape="\\"),
+                Printer.model.ilike(search_pattern, escape="\\"),
+                func.coalesce(Printer.ip, "").ilike(search_pattern, escape="\\"),
+                func.coalesce(Printer.host_name, "").ilike(search_pattern, escape="\\"),
+            )
+        )
 
     total = await session.scalar(select(func.count()).select_from(query.subquery()))
     if not total:
@@ -209,7 +353,7 @@ async def get_printer_id(session: AsyncSession, id: int):
     return result
 
 
-async def delete_printer(session: AsyncSession, id: int):
+async def delete_printer(session: AsyncSession, id: int, redis_client: Optional[redis.Redis] = None):
     printer = await session.scalar(select(Printer).where(Printer.id == id))
 
     if not printer:
@@ -227,9 +371,15 @@ async def delete_printer(session: AsyncSession, id: int):
             status_code=HTTPStatus.CONFLICT,
             detail="Printer has linked history records and cannot be deleted",
         ) from exc
+    await _invalidate_suggestions_cache(redis_client=redis_client)
 
 
-async def update_printer(session: AsyncSession, id: int, printer: FullPrinterUpdateSchema):
+async def update_printer(
+    session: AsyncSession,
+    id: int,
+    printer: FullPrinterUpdateSchema,
+    redis_client: Optional[redis.Redis] = None,
+):
     existing_printer = await session.scalar(select(Printer).where(Printer.id == id))
 
     if not existing_printer:
@@ -276,14 +426,20 @@ async def update_printer(session: AsyncSession, id: int, printer: FullPrinterUpd
         supply_id=printer.supply_id,
     )
 
-    # an update model (FullPrinterUpdateSchema) is used to send only the part that needs to be modified
+    effective_brand = existing_printer.brand
+    if printer.brand is not None:
+        effective_brand = await _resolve_canonical_brand(session, printer.brand, exclude_id=id)
+
+    effective_model = existing_printer.model
+    if printer.model is not None:
+        effective_model = await _resolve_canonical_model(session, printer.model, effective_brand, exclude_id=id)
 
     existing_printer.name = printer.name if printer.name else existing_printer.name
-    existing_printer.model = printer.model if printer.model else existing_printer.model
+    existing_printer.model = effective_model
     existing_printer.connection_type = effective_connection_type
     existing_printer.ip = effective_ip
     existing_printer.host_name = effective_host_name
-    existing_printer.brand = printer.brand if printer.brand else existing_printer.brand
+    existing_printer.brand = effective_brand
     existing_printer.department_id = printer.department_id if printer.department_id else existing_printer.department_id
     if "description" in printer.model_fields_set:
         existing_printer.description = printer.description
@@ -301,6 +457,7 @@ async def update_printer(session: AsyncSession, id: int, printer: FullPrinterUpd
     except IntegrityError as exc:
         await session.rollback()
         raise HTTPException(status_code=HTTPStatus.CONFLICT, detail="Printer integrity error") from exc
+    await _invalidate_suggestions_cache(redis_client=redis_client)
     await session.refresh(existing_printer)
     result_schema = FullPrinterSchemaDB.model_validate(existing_printer)
 

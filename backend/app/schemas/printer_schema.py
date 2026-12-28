@@ -18,6 +18,12 @@ def _normalize_optional_str(value: object) -> object:
     return value
 
 
+def _normalize_text_field(value: object) -> object:
+    if isinstance(value, str):
+        return " ".join(value.strip().split())
+    return value
+
+
 class SupplyIdSchema(BaseModel):
     id: int = 1
     name: str
@@ -63,6 +69,14 @@ class FullPrinterSchema(BaseModel):
     last_refill: Optional[date] = None
     last_maintenance: Optional[date] = None
     last_check: Optional[date] = None
+
+    @field_validator("brand", "model", mode="before")
+    @classmethod
+    def normalize_brand_and_model(cls, value: object) -> object:
+        normalized = _normalize_text_field(value)
+        if isinstance(normalized, str) and not normalized:
+            raise ValueError("Field cannot be empty")
+        return normalized
 
     @field_validator("ip", "host_name", mode="before")
     @classmethod
@@ -130,7 +144,40 @@ class FullPrinterUpdateSchema(BaseModel):
     last_maintenance: Optional[date] = None
     last_check: Optional[date] = None
 
+    @field_validator("brand", "model", mode="before")
+    @classmethod
+    def normalize_brand_and_model(cls, value: object) -> object:
+        if value is None:
+            return None
+        normalized = _normalize_text_field(value)
+        if isinstance(normalized, str) and not normalized:
+            raise ValueError("Field cannot be empty")
+        return normalized
+
     @field_validator("ip", "host_name", mode="before")
     @classmethod
     def normalize_connection_fields(cls, value: object) -> object:
         return _normalize_optional_str(value)
+
+
+class BrandSuggestionSchema(BaseModel):
+    value: str
+    count: int
+
+
+class ModelSuggestionSchema(BaseModel):
+    value: str
+    brand: str
+    count: int
+
+
+class NameSuggestionSchema(BaseModel):
+    value: str
+    brand: str
+    model: str
+
+
+class PrinterSuggestionsSchema(BaseModel):
+    brands: List[BrandSuggestionSchema]
+    models: List[ModelSuggestionSchema]
+    names: List[NameSuggestionSchema]

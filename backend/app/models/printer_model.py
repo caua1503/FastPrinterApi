@@ -34,6 +34,8 @@ class Printer:
             unique=True,
             postgresql_where=text("connection_type = 'network' AND ip IS NOT NULL"),
         ),
+        Index("ix_printer_lower_brand", text("lower(brand)")),
+        Index("ix_printer_lower_model", text("lower(model)")),
     )
     id: Mapped[int] = mapped_column(init=False, primary_key=True, autoincrement=True)
     status_id: Mapped[int] = mapped_column(ForeignKey("status.id"), index=True)

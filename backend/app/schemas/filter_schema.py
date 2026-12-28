@@ -36,6 +36,9 @@ class FilterPrinterDefault(FilterBase):
     status_id: Optional[int] = Field(default=None)
     supply_id: Optional[int] = Field(default=None)
     department_id: Optional[int] = Field(default=None)
+    brand: Optional[str] = Field(default=None)
+    model: Optional[str] = Field(default=None)
+    search: Optional[str] = Field(default=None)
     order_by: Optional[OrderBy] = Field(default=OrderBy.desc)
     order_by_field: Optional[OrderByFieldPrinter] = Field(default=OrderByFieldPrinter.created_at)
 

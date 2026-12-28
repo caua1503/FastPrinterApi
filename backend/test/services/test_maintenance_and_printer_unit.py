@@ -34,7 +34,7 @@ EXPECTED_FULL_PCT = 100.0
 EXPECTED_ZERO_PCT = 0.0
 EXPECTED_REFILL_RECORDS = 12
 EXPECTED_15_DAYS = 15
-EXPECTED_FK_CHECK_COUNT = 3
+EXPECTED_CREATE_NON_NETWORK_SCALAR_COUNT = 5
 EXPECTED_UPDATE_CONFLICT_SCALAR_COUNT = 2
 
 
@@ -223,7 +223,7 @@ async def test_validate_printer_fks_raises_404(side_effect, expected_detail):
 async def test_create_and_update_printer_handle_integrity_error():
     session = AsyncMock()
     session.add = MagicMock()
-    session.scalar = AsyncMock(side_effect=[None, 1, 1, 1])
+    session.scalar = AsyncMock(side_effect=[None, 1, 1, 1, None, None])
     session.commit = AsyncMock(side_effect=IntegrityError("stmt", "params", Exception("fk")))
 
     payload = FullPrinterSchema(
@@ -338,8 +338,9 @@ def _make_existing_printer(**overrides) -> SimpleNamespace:
 async def test_create_printer_non_network_skips_ip_uniqueness_query(connection_type, ip, host_name):
     session = AsyncMock()
     session.add = MagicMock()
-    session.scalar = AsyncMock(side_effect=[1, 1, 1])
+    session.scalar = AsyncMock(side_effect=[1, 1, 1, None, None])
     session.refresh = AsyncMock(side_effect=lambda obj: setattr(obj, "id", 1))
+    redis_client = AsyncMock()
 
     payload = FullPrinterSchema(
         supply_id=1,
@@ -353,10 +354,10 @@ async def test_create_printer_non_network_skips_ip_uniqueness_query(connection_t
         host_name=host_name,
     )
 
-    result = await create_printer(session, payload)
+    result = await create_printer(session, payload, redis_client=redis_client)
 
-    assert session.scalar.await_count == EXPECTED_FK_CHECK_COUNT
-    assert all("FROM printer" not in str(call.args[0]) for call in session.scalar.call_args_list)
+    assert session.scalar.await_count == EXPECTED_CREATE_NON_NETWORK_SCALAR_COUNT
+    assert all("connection_type" not in str(call.args[0]) for call in session.scalar.call_args_list)
     assert result.connection_type == connection_type
     assert result.ip == ip
     assert result.host_name == host_name
@@ -399,7 +400,12 @@ async def test_update_printer_clears_connection_fields_via_fields_set(
     session = AsyncMock()
     session.scalar = AsyncMock(return_value=existing_printer)
 
-    result = await update_printer(session, 1, FullPrinterUpdateSchema(**payload_kwargs))
+    result = await update_printer(
+        session,
+        1,
+        FullPrinterUpdateSchema(**payload_kwargs),
+        redis_client=AsyncMock(),
+    )
 
     assert existing_printer.ip == expected_ip
     assert existing_printer.host_name == expected_host_name
