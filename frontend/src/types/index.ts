@@ -41,6 +41,8 @@ export interface Alerta {
 export type PageKey =
   | "dashboard"
   | "impressoras"
+  | "departamentos"
+  | "suprimentos"
   | "manutencoes"
   | "recargas"
   | "alertas"
@@ -101,4 +103,51 @@ export interface DashboardSummary {
   printers_by_status: DashboardStatusCount[];
   recent_refills: DashboardRecentRefill[];
   recent_alerts: DashboardRecentAlert[];
+}
+
+export interface Department {
+  id: number;
+  name: string;
+  description: string | null;
+}
+
+export interface DepartmentPayload {
+  name: string;
+  description: string | null;
+}
+
+export interface DepartmentListResponse {
+  departments: Department[];
+}
+
+export interface SupplyType {
+  id: number;
+  name: string;
+}
+
+export interface SupplyTypePayload {
+  name: string;
+}
+
+export interface SupplyTypeListResponse {
+  supply_types: SupplyType[];
+}
+
+export interface Supply {
+  id: number;
+  supply_type_id: number;
+  name: string;
+  brand: string;
+  description: string | null;
+}
+
+export interface SupplyPayload {
+  name: string;
+  supply_type_id: number;
+  brand: string;
+  description: string | null;
+}
+
+export interface SupplyListResponse {
+  supplys: Supply[];
 }

@@ -3,6 +3,8 @@ import type { PageKey } from "../../types";
 import {
   LayoutDashboard,
   Printer,
+  Building2,
+  Package,
   Wrench,
   History,
   Bell,
@@ -22,6 +24,8 @@ interface SidebarProps {
 const pageIcons: Record<PageKey, React.ComponentType<{ className?: string }>> = {
   dashboard: LayoutDashboard,
   impressoras: Printer,
+  departamentos: Building2,
+  suprimentos: Package,
   manutencoes: Wrench,
   recargas: History,
   alertas: Bell,

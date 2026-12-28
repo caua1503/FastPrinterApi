@@ -14,6 +14,8 @@ export const LOGIN_PATH = "/login";
 export const APP_ROUTES: RouteConfig[] = [
   { path: "/", page: "dashboard", label: "Dashboard", title: "Visão geral", minRole: "guest" },
   { path: "/impressoras", page: "impressoras", label: "Impressoras", title: "Impressoras", minRole: "member" },
+  { path: "/departamentos", page: "departamentos", label: "Departamentos", title: "Departamentos", minRole: "member" },
+  { path: "/suprimentos", page: "suprimentos", label: "Suprimentos", title: "Suprimentos", minRole: "member" },
   { path: "/manutencoes", page: "manutencoes", label: "Manutenções", title: "Manutenções", minRole: "member" },
   { path: "/recargas", page: "recargas", label: "Recargas", title: "Histórico de recargas", minRole: "member" },
   { path: "/alertas", page: "alertas", label: "Alertas", title: "Alertas e notificações", minRole: "member" },
@@ -24,6 +26,8 @@ export const APP_ROUTES: RouteConfig[] = [
 export const PAGE_PATHS: Record<PageKey, string> = {
   dashboard: "/",
   impressoras: "/impressoras",
+  departamentos: "/departamentos",
+  suprimentos: "/suprimentos",
   manutencoes: "/manutencoes",
   recargas: "/recargas",
   alertas: "/alertas",

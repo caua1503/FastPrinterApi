@@ -17,6 +17,8 @@ import { FirstAccessModal } from "./components/auth/FirstAccessModal";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ImpressorasPage } from "./pages/ImpressorasPage";
+import { DepartamentosPage } from "./pages/DepartamentosPage";
+import { SuprimentosPage } from "./pages/SuprimentosPage";
 import { ManutencoesPage } from "./pages/ManutencoesPage";
 import { RecargasPage } from "./pages/RecargasPage";
 import { AlertasPage } from "./pages/AlertasPage";
@@ -126,6 +128,10 @@ function AppShell() {
                 {activePage === "impressoras" && (
                   <ImpressorasPage printers={printers} />
                 )}
+
+                {activePage === "departamentos" && <DepartamentosPage />}
+
+                {activePage === "suprimentos" && <SuprimentosPage />}
 
                 {activePage === "manutencoes" && (
                   <ManutencoesPage manutencoes={manutencoes} />
