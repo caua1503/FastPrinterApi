@@ -10,7 +10,20 @@ import type {
   SupplyType,
   Supply,
   StatusItem,
+  RefillHistory,
+  MaintenanceHistory,
+  PrinterTrashHistory,
+  AlertHistory,
 } from "../types";
+
+function daysAgoIso(days: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() - days);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
 
 export const initialPrinters: Printer[] = [
   {
@@ -298,6 +311,139 @@ export const initialMaintenanceInfo: PrinterMaintenanceInfoItem[] = [
     next_cleaning: null,
     refill_percentage: 8,
     cleaning_percentage: 0,
+  },
+];
+
+export const initialRefillHistory: RefillHistory[] = [
+  {
+    id: 1,
+    printer_id: 1,
+    date: daysAgoIso(1),
+    event_type: "Recarga",
+    supply_id: 1,
+    description: "Substituição de toner preto padrão",
+  },
+  {
+    id: 2,
+    printer_id: 2,
+    date: daysAgoIso(4),
+    event_type: "Troca de suprimento",
+    supply_id: 2,
+    description: "Toner de alto rendimento instalado",
+  },
+  {
+    id: 3,
+    printer_id: 3,
+    date: daysAgoIso(12),
+    event_type: "Recarga",
+    supply_id: 3,
+    description: "Reposição de garrafa de tinta preta",
+  },
+  {
+    id: 4,
+    printer_id: 4,
+    date: daysAgoIso(24),
+    event_type: "Recarga",
+    supply_id: 4,
+    description: "Kit colorido CMY recarregado",
+  },
+  {
+    id: 5,
+    printer_id: 5,
+    date: daysAgoIso(45),
+    event_type: "Troca de suprimento",
+    supply_id: 1,
+    description: null,
+  },
+];
+
+export const initialMaintenanceHistory: MaintenanceHistory[] = [
+  {
+    id: 1,
+    printer_id: 3,
+    date: daysAgoIso(2),
+    event_type: "Corretiva",
+    description: "Desobstrução do rolete de tração de papel",
+  },
+  {
+    id: 2,
+    printer_id: 1,
+    date: daysAgoIso(6),
+    event_type: "Preventiva",
+    description: "Limpeza interna e calibração de cabeçote",
+  },
+  {
+    id: 3,
+    printer_id: 4,
+    date: daysAgoIso(18),
+    event_type: "Troca de peça",
+    description: "Substituição do kit fusor",
+  },
+  {
+    id: 4,
+    printer_id: 2,
+    date: daysAgoIso(52),
+    event_type: "Preventiva",
+    description: null,
+  },
+];
+
+export const initialTrashHistory: PrinterTrashHistory[] = [
+  {
+    id: 1,
+    printer_id: 3,
+    date: daysAgoIso(1),
+    description: "Esvaziamento da caixa de manutenção (almofada de tinta)",
+  },
+  {
+    id: 2,
+    printer_id: 4,
+    date: daysAgoIso(9),
+    description: "Limpeza completa do reservatório de resíduos",
+  },
+  {
+    id: 3,
+    printer_id: 1,
+    date: daysAgoIso(34),
+    description: null,
+  },
+];
+
+export const initialAlertHistory: AlertHistory[] = [
+  {
+    id: 1,
+    printer_id: 3,
+    date: daysAgoIso(0),
+    alert_type: "limpeza_urgente",
+    description: "Caixa de resíduos acima de 90% da capacidade estimada.",
+  },
+  {
+    id: 2,
+    printer_id: 4,
+    date: daysAgoIso(2),
+    alert_type: "critico",
+    description: "Nível de tinta colorida abaixo de 10%.",
+  },
+  {
+    id: 3,
+    printer_id: 2,
+    date: daysAgoIso(8),
+    alert_type: "alerta",
+    description: "Previsão de recarga próxima nos próximos 7 dias.",
+  },
+  {
+    id: 4,
+    printer_id: 1,
+    date: daysAgoIso(19),
+    alert_type: "info",
+    description: "Manutenção preventiva registrada sem pendências.",
+  },
+  {
+    id: 5,
+    printer_id: 5,
+    date: daysAgoIso(48),
+    alert_type: "alerta",
+    description: null,
   },
 ];
 

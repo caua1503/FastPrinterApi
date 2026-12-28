@@ -242,3 +242,78 @@ export interface PrinterMaintenanceForecast {
   trash_cleaning_next_time: string | null;
   trash_cleaning_percentage: number;
 }
+
+export type HistoryOrderBy = "asc" | "desc";
+
+export interface HistoryListFilters {
+  limit?: number;
+  offset?: number;
+  time_start?: string;
+  time_end?: string;
+  printer_id?: number;
+  order_by?: HistoryOrderBy;
+}
+
+export interface RefillHistory {
+  id: number;
+  printer_id: number;
+  date: string;
+  event_type: string;
+  supply_id: number;
+  description: string | null;
+}
+
+export type RefillHistoryPayload = Omit<RefillHistory, "id">;
+
+export interface RefillHistoryListResponse {
+  total: number;
+  count: number;
+  historys: RefillHistory[];
+}
+
+export interface MaintenanceHistory {
+  id: number;
+  printer_id: number;
+  date: string;
+  event_type: string;
+  description: string | null;
+}
+
+export type MaintenanceHistoryPayload = Omit<MaintenanceHistory, "id">;
+
+export interface MaintenanceHistoryListResponse {
+  total: number;
+  count: number;
+  historys: MaintenanceHistory[];
+}
+
+export interface PrinterTrashHistory {
+  id: number;
+  printer_id: number;
+  date: string;
+  description: string | null;
+}
+
+export type PrinterTrashHistoryPayload = Omit<PrinterTrashHistory, "id">;
+
+export interface PrinterTrashHistoryListResponse {
+  total: number;
+  count: number;
+  historys: PrinterTrashHistory[];
+}
+
+export interface AlertHistory {
+  id: number;
+  printer_id: number;
+  date: string;
+  alert_type: string;
+  description: string | null;
+}
+
+export type AlertHistoryPayload = Omit<AlertHistory, "id">;
+
+export interface AlertHistoryListResponse {
+  total: number;
+  count: number;
+  historys: AlertHistory[];
+}
