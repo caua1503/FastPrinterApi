@@ -24,7 +24,7 @@ class Status:
 class Printer:
     __tablename__ = "printer"
     id: Mapped[int] = mapped_column(init=False, primary_key=True, autoincrement=True)
-    status_id: Mapped[int] = mapped_column(ForeignKey("status.id"))
+    status_id: Mapped[int] = mapped_column(ForeignKey("status.id"), index=True)
     supply_id: Mapped[int] = mapped_column(ForeignKey("supply.id"))
     name: Mapped[str]
     brand: Mapped[str]
