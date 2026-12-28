@@ -17,9 +17,23 @@ from app.schemas.printer_schema import (
     FullPrinterSchemaDB,
     FullPrinterUpdateSchema,
     ListFullPrinterPublicSchema,
+    PrinterConnectionType,
     StatusIdSchema,
     SupplyIdSchema,
 )
+
+
+def _validate_effective_connection(connection_type: str, ip: str | None, host_name: str | None) -> None:
+    if connection_type == PrinterConnectionType.network.value and not ip:
+        raise HTTPException(
+            status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
+            detail="IP is required for network printers",
+        )
+    if connection_type == PrinterConnectionType.shared.value and not (ip or host_name):
+        raise HTTPException(
+            status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
+            detail="IP or host_name is required for shared printers",
+        )
 
 
 async def _validate_printer_fks(
@@ -42,13 +56,19 @@ async def _validate_printer_fks(
 
 
 async def create_printer(session: AsyncSession, printer: FullPrinterSchema):
-    existing_printer = await session.scalar(select(Printer).where(Printer.ip == printer.ip))
-
-    if existing_printer:
-        raise HTTPException(
-            status_code=HTTPStatus.BAD_REQUEST,
-            detail="IP already exists",
+    if printer.connection_type == PrinterConnectionType.network and printer.ip is not None:
+        existing_printer = await session.scalar(
+            select(Printer).where(
+                Printer.connection_type == PrinterConnectionType.network.value,
+                Printer.ip == printer.ip,
+            )
         )
+
+        if existing_printer:
+            raise HTTPException(
+                status_code=HTTPStatus.BAD_REQUEST,
+                detail="IP already exists",
+            )
 
     await _validate_printer_fks(
         session,
@@ -63,7 +83,9 @@ async def create_printer(session: AsyncSession, printer: FullPrinterSchema):
         name=printer.name,
         brand=printer.brand,
         model=printer.model,
+        connection_type=printer.connection_type.value,
         ip=printer.ip,
+        host_name=printer.host_name,
         department_id=printer.department_id,
         description=printer.description,
         forecast=printer.forecast,
@@ -133,7 +155,9 @@ async def get_printers(session: AsyncSession, filters: FilterPrinterDefault):
             name=printer.name,
             brand=printer.brand,
             model=printer.model,
+            connection_type=printer.connection_type,
             ip=printer.ip,
+            host_name=printer.host_name,
             description=printer.description,
             forecast=printer.forecast,
             last_refill=printer.last_refill,
@@ -172,7 +196,9 @@ async def get_printer_id(session: AsyncSession, id: int):
         name=printer.name,
         brand=printer.brand,
         model=printer.model,
+        connection_type=printer.connection_type,
         ip=printer.ip,
+        host_name=printer.host_name,
         description=printer.description,
         forecast=printer.forecast,
         last_refill=printer.last_refill,
@@ -212,8 +238,30 @@ async def update_printer(session: AsyncSession, id: int, printer: FullPrinterUpd
             detail="printer not found",
         )
 
-    if printer.ip and existing_printer.ip != printer.ip:
-        existing_ip_printer = await session.scalar(select(Printer).where(Printer.ip == printer.ip))
+    effective_connection_type = (
+        printer.connection_type.value if printer.connection_type is not None else existing_printer.connection_type
+    )
+    effective_ip = printer.ip if "ip" in printer.model_fields_set else existing_printer.ip
+    effective_host_name = printer.host_name if "host_name" in printer.model_fields_set else existing_printer.host_name
+
+    _validate_effective_connection(effective_connection_type, effective_ip, effective_host_name)
+
+    needs_ip_check = (
+        effective_connection_type == PrinterConnectionType.network.value
+        and effective_ip is not None
+        and (
+            existing_printer.connection_type != PrinterConnectionType.network.value
+            or existing_printer.ip != effective_ip
+        )
+    )
+    if needs_ip_check:
+        existing_ip_printer = await session.scalar(
+            select(Printer).where(
+                Printer.connection_type == PrinterConnectionType.network.value,
+                Printer.ip == effective_ip,
+                Printer.id != id,
+            )
+        )
 
         if existing_ip_printer:
             raise HTTPException(
@@ -232,7 +280,9 @@ async def update_printer(session: AsyncSession, id: int, printer: FullPrinterUpd
 
     existing_printer.name = printer.name if printer.name else existing_printer.name
     existing_printer.model = printer.model if printer.model else existing_printer.model
-    existing_printer.ip = printer.ip if printer.ip else existing_printer.ip
+    existing_printer.connection_type = effective_connection_type
+    existing_printer.ip = effective_ip
+    existing_printer.host_name = effective_host_name
     existing_printer.brand = printer.brand if printer.brand else existing_printer.brand
     existing_printer.department_id = printer.department_id if printer.department_id else existing_printer.department_id
     if "description" in printer.model_fields_set:

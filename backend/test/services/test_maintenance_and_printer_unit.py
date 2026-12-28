@@ -12,7 +12,11 @@ from app.models.history_model import AlertHistory, MaintenanceInfoHistory
 from app.models.maintenance_model import PrinterMaintenanceInfo
 from app.schemas.filter_schema import FilterBase
 from app.schemas.maintenance_schema import MaintenanceBatchUpdateSchema, PrinterMaintenanceForecastSchema
-from app.schemas.printer_schema import FullPrinterSchema, FullPrinterUpdateSchema
+from app.schemas.printer_schema import (
+    FullPrinterSchema,
+    FullPrinterUpdateSchema,
+    PrinterConnectionType,
+)
 from app.services.maintenance_service import (
     extract_dates_recharge,
     get_all_printers_maintenance_info,
@@ -30,6 +34,8 @@ EXPECTED_FULL_PCT = 100.0
 EXPECTED_ZERO_PCT = 0.0
 EXPECTED_REFILL_RECORDS = 12
 EXPECTED_15_DAYS = 15
+EXPECTED_FK_CHECK_COUNT = 3
+EXPECTED_UPDATE_CONFLICT_SCALAR_COUNT = 2
 
 
 def _make_scalars_result(items: list) -> MagicMock:
@@ -238,7 +244,9 @@ async def test_create_and_update_printer_handle_integrity_error():
         id=1,
         name="P1",
         model="M1",
+        connection_type="network",
         ip="10.0.0.1",
+        host_name=None,
         brand="HP",
         department_id=1,
         description=None,
@@ -293,3 +301,169 @@ async def test_job_update_all_printers_maintenance_calls_without_filter_limit():
         await job_update_all_printers_maintenance()
 
     mock_batch_update.assert_awaited_once_with(mock_session)
+
+
+def _make_existing_printer(**overrides) -> SimpleNamespace:
+    defaults = {
+        "id": 1,
+        "name": "P1",
+        "model": "M1",
+        "connection_type": "network",
+        "ip": "10.0.0.1",
+        "host_name": None,
+        "brand": "HP",
+        "department_id": 1,
+        "description": None,
+        "forecast": None,
+        "last_refill": None,
+        "last_maintenance": None,
+        "last_check": None,
+        "status_id": 1,
+        "supply_id": 1,
+    }
+    defaults.update(overrides)
+    return SimpleNamespace(**defaults)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("connection_type", "ip", "host_name"),
+    [
+        (PrinterConnectionType.local, None, None),
+        (PrinterConnectionType.shared, None, "PC-01"),
+        (PrinterConnectionType.shared, "10.0.0.2", None),
+        (PrinterConnectionType.shared, "10.0.0.2", "PC-01"),
+    ],
+)
+async def test_create_printer_non_network_skips_ip_uniqueness_query(connection_type, ip, host_name):
+    session = AsyncMock()
+    session.add = MagicMock()
+    session.scalar = AsyncMock(side_effect=[1, 1, 1])
+    session.refresh = AsyncMock(side_effect=lambda obj: setattr(obj, "id", 1))
+
+    payload = FullPrinterSchema(
+        supply_id=1,
+        status_id=1,
+        department_id=1,
+        name="P1",
+        brand="HP",
+        model="M1",
+        connection_type=connection_type,
+        ip=ip,
+        host_name=host_name,
+    )
+
+    result = await create_printer(session, payload)
+
+    assert session.scalar.await_count == EXPECTED_FK_CHECK_COUNT
+    assert all("FROM printer" not in str(call.args[0]) for call in session.scalar.call_args_list)
+    assert result.connection_type == connection_type
+    assert result.ip == ip
+    assert result.host_name == host_name
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("initial", "payload_kwargs", "expected_ip", "expected_host_name"),
+    [
+        (
+            {"connection_type": "shared", "ip": "10.0.0.1", "host_name": None},
+            {"ip": "", "host_name": "PC-01"},
+            None,
+            "PC-01",
+        ),
+        (
+            {"connection_type": "shared", "ip": "10.0.0.1", "host_name": "PC-01"},
+            {"ip": None},
+            None,
+            "PC-01",
+        ),
+        (
+            {"connection_type": "shared", "ip": "10.0.0.1", "host_name": "PC-01"},
+            {"host_name": ""},
+            "10.0.0.1",
+            None,
+        ),
+        (
+            {"connection_type": "local", "ip": "10.0.0.1", "host_name": "PC-01"},
+            {"ip": None, "host_name": ""},
+            None,
+            None,
+        ),
+    ],
+)
+async def test_update_printer_clears_connection_fields_via_fields_set(
+    initial, payload_kwargs, expected_ip, expected_host_name
+):
+    existing_printer = _make_existing_printer(**initial)
+    session = AsyncMock()
+    session.scalar = AsyncMock(return_value=existing_printer)
+
+    result = await update_printer(session, 1, FullPrinterUpdateSchema(**payload_kwargs))
+
+    assert existing_printer.ip == expected_ip
+    assert existing_printer.host_name == expected_host_name
+    assert result.ip == expected_ip
+    assert result.host_name == expected_host_name
+    session.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("initial", "payload_kwargs", "expected_detail"),
+    [
+        (
+            {"connection_type": "local", "ip": None, "host_name": None},
+            {"connection_type": PrinterConnectionType.network},
+            "IP is required for network printers",
+        ),
+        (
+            {"connection_type": "network", "ip": "10.0.0.1", "host_name": None},
+            {"ip": ""},
+            "IP is required for network printers",
+        ),
+        (
+            {"connection_type": "network", "ip": "10.0.0.1", "host_name": None},
+            {"ip": None},
+            "IP is required for network printers",
+        ),
+        (
+            {"connection_type": "shared", "ip": None, "host_name": "PC-01"},
+            {"host_name": ""},
+            "IP or host_name is required for shared printers",
+        ),
+        (
+            {"connection_type": "shared", "ip": None, "host_name": "PC-01"},
+            {"host_name": None},
+            "IP or host_name is required for shared printers",
+        ),
+    ],
+)
+async def test_update_printer_validates_effective_connection_422(initial, payload_kwargs, expected_detail):
+    existing_printer = _make_existing_printer(**initial)
+    session = AsyncMock()
+    session.scalar = AsyncMock(return_value=existing_printer)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await update_printer(session, 1, FullPrinterUpdateSchema(**payload_kwargs))
+
+    assert exc_info.value.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+    assert exc_info.value.detail == expected_detail
+    session.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_update_printer_shared_to_network_checks_ip_uniqueness_and_returns_400():
+    existing_printer = _make_existing_printer(connection_type="shared", ip="10.0.0.1", host_name="PC-01")
+    conflicting_printer = _make_existing_printer(id=2, connection_type="network", ip="10.0.0.1")
+    session = AsyncMock()
+    session.scalar = AsyncMock(side_effect=[existing_printer, conflicting_printer])
+
+    with pytest.raises(HTTPException) as exc_info:
+        await update_printer(session, 1, FullPrinterUpdateSchema(connection_type=PrinterConnectionType.network))
+
+    assert exc_info.value.status_code == HTTPStatus.BAD_REQUEST
+    assert exc_info.value.detail == "The IP is already in use"
+    assert session.scalar.await_count == EXPECTED_UPDATE_CONFLICT_SCALAR_COUNT
+    assert "FROM printer" in str(session.scalar.call_args_list[1].args[0])
+    session.commit.assert_not_awaited()

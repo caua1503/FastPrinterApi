@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import TYPE_CHECKING, List, Optional
 
-from sqlalchemy import ForeignKey, func
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base_model import table_registry
@@ -20,22 +20,36 @@ class Status:
     printers: Mapped[List["Printer"]] = relationship(back_populates="status", init=False)
 
 
-@table_registry.mapped_as_dataclass
+@table_registry.mapped_as_dataclass(kw_only=True)
 class Printer:
     __tablename__ = "printer"
+    __table_args__ = (
+        CheckConstraint(
+            "connection_type IN ('network', 'shared', 'local')",
+            name="ck_printer_connection_type",
+        ),
+        Index(
+            "uq_printer_network_ip",
+            "ip",
+            unique=True,
+            postgresql_where=text("connection_type = 'network' AND ip IS NOT NULL"),
+        ),
+    )
     id: Mapped[int] = mapped_column(init=False, primary_key=True, autoincrement=True)
     status_id: Mapped[int] = mapped_column(ForeignKey("status.id"), index=True)
     supply_id: Mapped[int] = mapped_column(ForeignKey("supply.id"))
     name: Mapped[str]
     brand: Mapped[str]
     model: Mapped[str]
-    ip: Mapped[str] = mapped_column(unique=True)
+    ip: Mapped[Optional[str]] = mapped_column(nullable=True, default=None)
     department_id: Mapped[int] = mapped_column(ForeignKey("departments.id"))
     description: Mapped[Optional[str]]
     forecast: Mapped[Optional[date]]
     last_refill: Mapped[Optional[date]]
     last_maintenance: Mapped[Optional[date]]
     last_check: Mapped[Optional[date]]
+    connection_type: Mapped[str] = mapped_column(String(), nullable=False, default="network", server_default="network")
+    host_name: Mapped[Optional[str]] = mapped_column(nullable=True, default=None)
     created_at: Mapped[datetime] = mapped_column(init=False, server_default=func.now())
 
     department: Mapped["Department"] = relationship(back_populates="printers", init=False)

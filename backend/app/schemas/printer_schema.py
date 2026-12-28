@@ -1,7 +1,21 @@
 from datetime import date
+from enum import Enum
 from typing import List, Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+
+
+class PrinterConnectionType(str, Enum):
+    network = "network"
+    shared = "shared"
+    local = "local"
+
+
+def _normalize_optional_str(value: object) -> object:
+    if isinstance(value, str):
+        stripped = value.strip()
+        return stripped or None
+    return value
 
 
 class SupplyIdSchema(BaseModel):
@@ -23,7 +37,9 @@ class PrinterSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     name: str
     model: str
-    ip: str
+    connection_type: PrinterConnectionType = PrinterConnectionType.network
+    ip: Optional[str] = None
+    host_name: Optional[str] = None
     brand: str
 
 
@@ -39,12 +55,27 @@ class FullPrinterSchema(BaseModel):
     name: str
     brand: str
     model: str
-    ip: str
+    connection_type: PrinterConnectionType = PrinterConnectionType.network
+    ip: Optional[str] = None
+    host_name: Optional[str] = None
     description: Optional[str] = None
     forecast: Optional[date] = None
     last_refill: Optional[date] = None
     last_maintenance: Optional[date] = None
     last_check: Optional[date] = None
+
+    @field_validator("ip", "host_name", mode="before")
+    @classmethod
+    def normalize_connection_fields(cls, value: object) -> object:
+        return _normalize_optional_str(value)
+
+    @model_validator(mode="after")
+    def validate_connection_fields(self) -> "FullPrinterSchema":
+        if self.connection_type == PrinterConnectionType.network and not self.ip:
+            raise ValueError("IP is required for network printers")
+        if self.connection_type == PrinterConnectionType.shared and not (self.ip or self.host_name):
+            raise ValueError("IP or host_name is required for shared printers")
+        return self
 
 
 class FullPrinterSchemaDB(BaseModel):
@@ -58,7 +89,9 @@ class FullPrinterSchemaDB(BaseModel):
     name: str
     brand: str
     model: str
-    ip: str
+    connection_type: PrinterConnectionType
+    ip: Optional[str] = None
+    host_name: Optional[str] = None
     description: Optional[str] = None
     forecast: Optional[date] = None
     last_refill: Optional[date] = None
@@ -88,9 +121,16 @@ class FullPrinterUpdateSchema(BaseModel):
     name: Optional[str] = None
     brand: Optional[str] = None
     model: Optional[str] = None
+    connection_type: Optional[PrinterConnectionType] = None
     ip: Optional[str] = None
+    host_name: Optional[str] = None
     description: Optional[str] = None
     forecast: Optional[date] = None
     last_refill: Optional[date] = None
     last_maintenance: Optional[date] = None
     last_check: Optional[date] = None
+
+    @field_validator("ip", "host_name", mode="before")
+    @classmethod
+    def normalize_connection_fields(cls, value: object) -> object:
+        return _normalize_optional_str(value)
