@@ -12,7 +12,11 @@ uv run --no-dev alembic -c alembic.ini upgrade head
 
 # Initialize database
 log "Initializing database..."
-uv run --no-dev python init_db.py  # use -p para inicializar em portugues
+if [ "${INIT_DB_LANG:-en}" = "pt" ]; then
+    uv run --no-dev python init_db.py -p
+else
+    uv run --no-dev python init_db.py
+fi
 
 # Start FastAPI server
 log "Starting FastAPI server..."

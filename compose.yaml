@@ -46,6 +46,7 @@ services:
     environment:
       <<: *app-env
       ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD:?Set ADMIN_INITIAL_PASSWORD in .env}
+      INIT_DB_LANG: ${INIT_DB_LANG:-en}
     depends_on:
       postgres:
         condition: service_healthy

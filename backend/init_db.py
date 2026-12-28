@@ -7,7 +7,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.config.config import Config
 from app.core.security import get_password_hash
-from app.models.department_model import Department
 from app.models.printer_model import Status
 from app.models.supply_model import Supply, SupplyType
 from app.models.user_model import PermissionApiKey, PermissionUser, User, UserConfiguration
@@ -127,12 +126,6 @@ initial_supply_types_en = [
     SupplyType(name="Ink"),
     SupplyType(name="Toner/Drum"),
 ]
-initial_departments_en = [
-    Department(name="ADM", description="HR Department"),
-    Department(name="Warehouse", description="Finance Department"),
-    Department(name="Sales", description="Sales Department"),
-    Department(name="Stock", description="Stock Department"),
-]
 initial_supplies_en = [
     Supply(name="Toner", supply_type_id=1, brand="Katun", description="Toner for Kyocera printers"),
     Supply(name="Toner", supply_type_id=1, brand="D-camp", description="Toner for Kyocera printers"),
@@ -158,12 +151,6 @@ initial_supply_types_pt = [
     SupplyType(name="Cartucho"),  # id 2
     SupplyType(name="Tinta"),  # id 3
     SupplyType(name="Toner/Tabor"),  # id 4
-]
-initial_departments_pt = [
-    Department(name="ADM", description="Departamento de RH"),  # id 1
-    Department(name="Almoxarifado", description="Departamento de Financeiro"),  # id 2
-    Department(name="Vendas", description="Departamento de Vendas"),  # id 3
-    Department(name="Estoque", description="Departamento de Estoque"),  # id 4
 ]
 initial_supplies_pt = [
     Supply(name="Toner", supply_type_id=1, brand="Katun", description="Toner para impressoras kyocera"),
@@ -243,13 +230,11 @@ async def initialize_database(use_portuguese: bool = False):
         initial_supply_types = initial_supply_types_pt
         initial_supplies = initial_supplies_pt
         initial_status = initial_status_pt
-        initial_departments = initial_departments_pt
         print("Iniciando o banco de dados em Português...")
     else:
         initial_supply_types = initial_supply_types_en
         initial_supplies = initial_supplies_en
         initial_status = initial_status_en
-        initial_departments = initial_departments_en
         print("Initializing database in English...")
 
     engine = create_async_engine(Config().DATABASE_URL, echo=False)
@@ -265,8 +250,6 @@ async def initialize_database(use_portuguese: bool = False):
 
             await insert_with_check(session, Status, initial_status, "Statuses")
 
-            await insert_with_check(session, Department, initial_departments, "Departments")
-
             await create_super_user(session)
 
         print("Database initialized successfully.")
@@ -279,5 +262,5 @@ async def initialize_database(use_portuguese: bool = False):
 
 
 if __name__ == "__main__":
-    use_pt = "-p" in sys.argv
+    use_pt = "-p" in sys.argv or os.getenv("INIT_DB_LANG", "").strip().lower() in {"pt", "pt-br", "pt_br"}
     asyncio.run(initialize_database(use_portuguese=use_pt))
