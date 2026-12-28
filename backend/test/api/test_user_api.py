@@ -24,6 +24,7 @@ async def test_get_me_and_guest_self_service(client, guest_user: User, guest_tok
     me = client.get("/api/v1/user/me", headers=headers)
     assert me.status_code == HTTPStatus.OK
     assert me.json()["login"] == guest_user.login
+    assert me.json()["role"] == UsersRoleSchema.guest.value
 
     first = client.post("/api/v1/user/first-access", headers=headers)
     assert first.status_code == HTTPStatus.ACCEPTED
@@ -60,12 +61,13 @@ async def test_admin_list_users_and_rbac_hierarchy(client, guest_token: str, mem
     assert res.status_code == HTTPStatus.OK
     assert len(res.json()) >= expected_min_users
 
-    assert client.get("/api/v1/user/me", headers={"Authorization": f"Bearer {member_token}"}).status_code == (
-        HTTPStatus.OK
-    )
-    assert client.get("/api/v1/user/me", headers={"Authorization": f"Bearer {admin_token}"}).status_code == (
-        HTTPStatus.OK
-    )
+    member_me = client.get("/api/v1/user/me", headers={"Authorization": f"Bearer {member_token}"})
+    assert member_me.status_code == HTTPStatus.OK
+    assert member_me.json()["role"] == UsersRoleSchema.member.value
+
+    admin_me = client.get("/api/v1/user/me", headers={"Authorization": f"Bearer {admin_token}"})
+    assert admin_me.status_code == HTTPStatus.OK
+    assert admin_me.json()["role"] == UsersRoleSchema.admin.value
 
 
 @pytest.mark.asyncio

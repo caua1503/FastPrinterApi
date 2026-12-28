@@ -49,6 +49,7 @@ class UserPublicSchema(BaseModel):
     id: int
     login: str
     name: str
+    role: UsersRoleSchema
 
 
 class UserSchema(UserCreateSchema):

@@ -39,6 +39,7 @@ async def api_create_user(session: Annotated[AsyncSession, Depends(get_session)]
         id=new_user.id,
         login=new_user.login,
         name=new_user.name,
+        role=new_user.role,
     )
 
 
@@ -128,6 +129,7 @@ async def api_create_user_admin(
         id=new_user.id,
         login=new_user.login,
         name=new_user.name,
+        role=new_user.role,
     )
 
 
