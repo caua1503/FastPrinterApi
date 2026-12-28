@@ -1,4 +1,5 @@
 import asyncio
+import os
 import sys
 
 from sqlalchemy import select
@@ -6,7 +7,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.config.config import Config
 from app.core.security import get_password_hash
-from app.models import table_registry
 from app.models.department_model import Department
 from app.models.printer_model import Status
 from app.models.supply_model import Supply, SupplyType
@@ -21,8 +21,6 @@ from app.schemas.permission_schema import (
     UserRoleCatalog,
 )
 from app.schemas.user_schema import UsersRoleSchema
-
-engine = create_async_engine(Config().DATABASE_URL, echo=True)  # type: ignore
 
 
 def get_all_permissions(catalog_classes):
@@ -199,13 +197,19 @@ async def create_super_user(session: AsyncSession):
         print("Super Admin user already exists. Skipping creation.")
         return
 
+    admin_password = os.getenv("ADMIN_INITIAL_PASSWORD", "").strip()
+    if not admin_password:
+        raise RuntimeError(
+            "ADMIN_INITIAL_PASSWORD environment variable must be set to create the initial Super Admin user."
+        )
+
     # Create super user
     print("Creating Super Admin user...")
     super_user = User(
         login=super_user_login,
         name="Super Admin",
         role=UsersRoleSchema.admin,
-        password_hash=get_password_hash("123456"),
+        password_hash=get_password_hash(admin_password),
     )
     session.add(super_user)
     await session.flush()
@@ -216,7 +220,7 @@ async def create_super_user(session: AsyncSession):
         username=super_user_login,
         webhook_enabled=False,
         webhook_url=None,
-        first_access=False,
+        first_access=True,
     )
     session.add(user_config)
     await session.commit()
@@ -248,11 +252,8 @@ async def initialize_database(use_portuguese: bool = False):
         initial_departments = initial_departments_en
         print("Initializing database in English...")
 
+    engine = create_async_engine(Config().DATABASE_URL, echo=False)
     try:
-        async with engine.begin() as conn:
-            await conn.run_sync(table_registry.metadata.create_all)
-            print("Tables created/verified successfully.")
-
         async with AsyncSession(engine) as session:
             await insert_with_check(session, PermissionUser, initial_user_permissions, "User permissions")
 

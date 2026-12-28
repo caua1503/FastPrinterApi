@@ -1,0 +1,12 @@
+node_modules/
+dist/
+out/
+.env
+.env.*
+.git/
+.cache/
+*.log
+*.tsbuildinfo
+*.tgz
+coverage/
+.DS_Store
