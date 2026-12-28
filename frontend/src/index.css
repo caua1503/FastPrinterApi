@@ -100,8 +100,14 @@
     @apply font-sans;
   }
 
+  html,
+  body {
+    overflow-x: clip;
+  }
+
   body {
     @apply min-h-screen m-0 antialiased;
+    min-height: 100dvh;
     background-color: var(--bg-canvas);
     color: var(--text-primary);
   }
@@ -176,7 +182,44 @@
   }
 }
 
+@keyframes t-drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(-100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes t-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 @layer utilities {
+  .no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .t-drawer-in {
+    animation: t-drawer-in var(--t-duration-base) var(--t-ease-out) both;
+  }
+
+  .t-backdrop-in {
+    animation: t-backdrop-in var(--t-duration-fast) var(--t-ease-out) both;
+  }
+
   .t-panel-reveal {
     animation: t-panel-reveal var(--t-duration-base) var(--t-ease-out) both;
   }
@@ -195,6 +238,7 @@
 
   .t-dropdown {
     transform-origin: top right;
+    max-width: calc(100vw - 1.5rem);
     box-shadow: var(--shadow-popover);
     animation: t-dropdown var(--t-duration-fast) var(--t-ease-out) both;
   }
@@ -230,6 +274,8 @@
   .t-number-pop,
   .t-icon-swap,
   .t-dropdown,
+  .t-drawer-in,
+  .t-backdrop-in,
   .t-focus-pulse,
   .t-press {
     animation-duration: 1ms !important;

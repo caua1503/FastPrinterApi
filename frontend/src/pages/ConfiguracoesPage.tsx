@@ -250,7 +250,7 @@ export function ConfiguracoesPage() {
             </CardHeader>
             <CardContent>
               <form onSubmit={handleSavePreferences} className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="flex flex-col gap-1.5">
                     <label
                       htmlFor="config-refill-pct"
@@ -298,14 +298,14 @@ export function ConfiguracoesPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-3 pt-1">
+                <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 pt-1">
                   <span
                     role="status"
                     className="text-xs font-medium text-[var(--status-ok)] t-text-swap"
                   >
                     {prefsSaved ? "Salvo localmente." : ""}
                   </span>
-                  <Button type="submit" variant="primary">
+                  <Button type="submit" variant="primary" className="w-full sm:w-auto">
                     Salvar preferências
                   </Button>
                 </div>
@@ -318,12 +318,12 @@ export function ConfiguracoesPage() {
       {activeTab === "conta" && (
         <div className="space-y-5">
           <Card>
-            <CardHeader>
-              <div className="space-y-0.5">
+            <CardHeader className="flex-wrap">
+              <div className="min-w-0 space-y-0.5">
                 <CardTitle>Perfil</CardTitle>
                 <CardDescription>Informações da sessão autenticada</CardDescription>
               </div>
-              <Badge tone={roleInfo.tone} dot>
+              <Badge tone={roleInfo.tone} dot className="shrink-0">
                 {roleInfo.label}
               </Badge>
             </CardHeader>
@@ -405,7 +405,7 @@ export function ConfiguracoesPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
                     <label
                       htmlFor="config-new-password"
@@ -490,8 +490,13 @@ export function ConfiguracoesPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-end pt-1">
-                  <Button type="submit" variant="primary" disabled={passwordSubmitting}>
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-end pt-1">
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    disabled={passwordSubmitting}
+                    className="w-full sm:w-auto"
+                  >
                     {passwordSubmitting ? "Atualizando..." : "Atualizar senha"}
                   </Button>
                 </div>
@@ -511,7 +516,7 @@ export function ConfiguracoesPage() {
           </CardHeader>
           <CardContent className="p-0">
             <div className="divide-y divide-[var(--border-subtle)] text-[13px]">
-              <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
                 <span className="text-xs font-medium text-[var(--text-secondary)]">
                   Modo de operação
                 </span>
@@ -520,14 +525,14 @@ export function ConfiguracoesPage() {
                 </Badge>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5 min-w-0">
                 <span className="text-xs font-medium text-[var(--text-secondary)]">
                   URL base da API
                 </span>
                 <CopyableText value={resolvedApiUrl} label="URL base da API" />
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5 min-w-0">
                 <span className="text-xs font-medium text-[var(--text-secondary)]">
                   Login ativo
                 </span>
@@ -538,7 +543,7 @@ export function ConfiguracoesPage() {
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
                 <span className="text-xs font-medium text-[var(--text-secondary)]">
                   Tema da interface
                 </span>

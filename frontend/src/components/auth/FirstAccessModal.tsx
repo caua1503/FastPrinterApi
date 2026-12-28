@@ -100,17 +100,17 @@ export function FirstAccessModal({ onClose, previewMode = false }: FirstAccessMo
           onClose();
         }
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-[2px]"
     >
-      <Card className="t-panel-reveal w-full max-w-md bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
-        <CardHeader className="flex-col items-start gap-1">
+      <Card className="t-panel-reveal w-full max-w-md max-h-[90dvh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
+        <CardHeader className="shrink-0 flex-col items-start gap-1">
           <CardTitle id="first-access-title">Definir nova senha</CardTitle>
           <CardDescription>
             Por segurança, atualize sua senha temporária antes de continuar.
           </CardDescription>
         </CardHeader>
 
-        <CardContent>
+        <CardContent className="flex-1 min-h-0 overflow-y-auto">
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
             <div className="min-h-9 flex items-center" aria-live="polite">
               {error ? (
@@ -231,13 +231,14 @@ export function FirstAccessModal({ onClose, previewMode = false }: FirstAccessMo
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
               {onClose ? (
                 <Button
                   type="button"
                   variant="secondary"
                   disabled={isSubmitting}
                   onClick={onClose}
+                  className="w-full sm:w-auto"
                 >
                   Fechar
                 </Button>
@@ -247,11 +248,17 @@ export function FirstAccessModal({ onClose, previewMode = false }: FirstAccessMo
                   variant="secondary"
                   disabled={isSubmitting}
                   onClick={() => void logout()}
+                  className="w-full sm:w-auto"
                 >
                   Sair
                 </Button>
               )}
-              <Button type="submit" variant="primary" disabled={isSubmitting}>
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={isSubmitting}
+                className="w-full sm:w-auto"
+              >
                 {isSubmitting ? (
                   <>
                     <Loader2 className="size-4 animate-spin" aria-hidden="true" />

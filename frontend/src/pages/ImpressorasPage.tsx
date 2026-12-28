@@ -95,16 +95,18 @@ function getErrorMessage(err: unknown, fallback: string): string {
 function PrintersSkeleton() {
   return (
     <div className="space-y-4" aria-busy="true" aria-label="Carregando impressoras">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5 flex-1">
-          <div className="h-9 w-64 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
-          <div className="h-9 w-36 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
-          <div className="h-9 w-32 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
-          <div className="h-9 w-36 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+      <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 flex-1 min-w-0">
+          <div className="h-9 w-full sm:w-64 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto">
+            <div className="h-9 w-full sm:w-36 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+            <div className="h-9 w-full sm:w-32 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+            <div className="h-9 w-full col-span-2 sm:col-span-1 sm:w-36 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <div className="h-9 w-24 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
-          <div className="h-9 w-36 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+        <div className="grid grid-cols-2 gap-2 w-full sm:flex sm:w-auto sm:items-center shrink-0">
+          <div className="h-9 w-full sm:w-24 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+          <div className="h-9 w-full sm:w-36 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
         </div>
       </div>
 
@@ -112,12 +114,12 @@ function PrintersSkeleton() {
         <CardContent className="p-0">
           <div className="divide-y divide-[var(--border-subtle)]">
             {Array.from({ length: 5 }).map((_, idx) => (
-              <div key={idx} className="flex items-center gap-4 px-4 py-3.5">
-                <div className="h-4 w-44 rounded bg-[var(--bg-subtle)] animate-pulse" />
-                <div className="h-4 w-24 rounded bg-[var(--bg-subtle)] animate-pulse" />
-                <div className="h-4 w-28 rounded bg-[var(--bg-subtle)] animate-pulse" />
-                <div className="h-5 w-20 rounded-full bg-[var(--bg-subtle)] animate-pulse" />
-                <div className="h-4 flex-1 max-w-xs rounded bg-[var(--bg-subtle)] animate-pulse" />
+              <div key={idx} className="flex items-center gap-3 sm:gap-4 px-4 py-3.5">
+                <div className="h-4 flex-1 min-w-0 max-w-44 rounded bg-[var(--bg-subtle)] animate-pulse" />
+                <div className="h-4 w-20 sm:w-24 rounded bg-[var(--bg-subtle)] animate-pulse hidden sm:block" />
+                <div className="h-4 w-28 rounded bg-[var(--bg-subtle)] animate-pulse hidden md:block" />
+                <div className="h-5 w-16 sm:w-20 rounded-full bg-[var(--bg-subtle)] animate-pulse shrink-0" />
+                <div className="h-4 flex-1 max-w-xs rounded bg-[var(--bg-subtle)] animate-pulse hidden md:block" />
               </div>
             ))}
           </div>
@@ -159,7 +161,7 @@ function MaintenanceForecastCell({ date, percentage, variant }: MaintenanceForec
       : `Necessidade estimada de limpeza: ${rounded}%`;
 
   return (
-    <div className="flex items-center gap-1.5 tabular-nums whitespace-nowrap">
+    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums whitespace-nowrap">
       <span className="text-[var(--text-primary)]">{formatDate(date)}</span>
       {hasPct && (
         <span className={cn("text-xs", pctTone)} title={pctTitle}>
@@ -329,10 +331,10 @@ function PrinterFormModal({
           onClose();
         }
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-[2px]"
     >
-      <Card className="t-panel-reveal w-full max-w-lg max-h-[90vh] overflow-y-auto bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
-        <CardHeader className="flex-col items-start gap-1">
+      <Card className="t-panel-reveal w-full max-w-lg max-h-[90dvh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
+        <CardHeader className="flex-col items-start gap-1 shrink-0">
           <CardTitle id="printer-form-title">
             {isEditing ? "Editar impressora" : "Nova impressora"}
           </CardTitle>
@@ -343,8 +345,8 @@ function PrinterFormModal({
           </CardDescription>
         </CardHeader>
 
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        <form onSubmit={handleSubmit} className="flex flex-col min-h-0 flex-1" noValidate>
+          <CardContent className="overflow-y-auto space-y-4">
             {activeError && (
               <div
                 role="alert"
@@ -556,30 +558,32 @@ function PrinterFormModal({
                 />
               </div>
             </div>
+          </CardContent>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={submitting}
-                onClick={onClose}
-              >
-                Cancelar
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={submitting || missingDependencies}
-              >
-                {submitting
-                  ? "Salvando..."
-                  : isEditing
-                    ? "Salvar alterações"
-                    : "Criar impressora"}
-              </Button>
-            </div>
-          </form>
-        </CardContent>
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 px-4 py-3 sm:px-5 sm:py-3.5 border-t border-[var(--border-subtle)] shrink-0">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={submitting}
+              onClick={onClose}
+              className="w-full sm:w-auto"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={submitting || missingDependencies}
+              className="w-full sm:w-auto"
+            >
+              {submitting
+                ? "Salvando..."
+                : isEditing
+                  ? "Salvar alterações"
+                  : "Criar impressora"}
+            </Button>
+          </div>
+        </form>
       </Card>
     </div>
   );
@@ -620,10 +624,10 @@ function DeletePrinterModal({
           onClose();
         }
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-[2px]"
     >
-      <Card className="t-panel-reveal w-full max-w-md bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
-        <CardHeader className="flex-col items-start gap-1">
+      <Card className="t-panel-reveal w-full max-w-lg max-h-[90dvh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
+        <CardHeader className="flex-col items-start gap-1 shrink-0">
           <CardTitle id="printer-delete-title">Excluir impressora</CardTitle>
           <CardDescription>
             Tem certeza que deseja excluir{" "}
@@ -632,7 +636,7 @@ function DeletePrinterModal({
           </CardDescription>
         </CardHeader>
 
-        <CardContent className="space-y-4">
+        <CardContent className="overflow-y-auto space-y-4">
           {error && (
             <div
               role="alert"
@@ -641,16 +645,28 @@ function DeletePrinterModal({
               {error}
             </div>
           )}
-
-          <div className="flex items-center justify-end gap-2">
-            <Button type="button" variant="secondary" disabled={deleting} onClick={onClose}>
-              Cancelar
-            </Button>
-            <Button type="button" variant="destructive" disabled={deleting} onClick={onConfirm}>
-              {deleting ? "Excluindo..." : "Excluir"}
-            </Button>
-          </div>
         </CardContent>
+
+        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 px-4 py-3 sm:px-5 sm:py-3.5 border-t border-[var(--border-subtle)] shrink-0">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={deleting}
+            onClick={onClose}
+            className="w-full sm:w-auto"
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={deleting}
+            onClick={onConfirm}
+            className="w-full sm:w-auto"
+          >
+            {deleting ? "Excluindo..." : "Excluir"}
+          </Button>
+        </div>
       </Card>
     </div>
   );
@@ -1138,9 +1154,9 @@ export function ImpressorasPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-wrap items-end gap-2.5 flex-1 min-w-[260px]">
-          <div className="space-y-1 flex-1 min-w-[200px] max-w-xs">
+      <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-end gap-2.5 flex-1 min-w-0">
+          <div className="space-y-1 w-full sm:flex-1 sm:min-w-[200px] sm:max-w-xs">
             <label
               htmlFor="printer-search"
               className="block text-[11px] font-medium text-[var(--text-muted)]"
@@ -1163,114 +1179,126 @@ export function ImpressorasPage() {
             </div>
           </div>
 
-          <div className="space-y-1 min-w-[145px]">
-            <label
-              htmlFor="filter-department"
-              className="block text-[11px] font-medium text-[var(--text-muted)]"
-            >
-              Departamento
-            </label>
-            <NativeSelect
-              id="filter-department"
-              value={departmentFilter}
-              onChange={(event) => {
-                setDepartmentFilter(event.target.value);
-                removeQueryParams(["departamento"]);
-              }}
-            >
-              <option value="">Todos</option>
-              {departments.map((dept) => (
-                <option key={dept.id} value={String(dept.id)}>
-                  {dept.name}
-                </option>
-              ))}
-            </NativeSelect>
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto">
+            <div className="space-y-1 min-w-0 sm:min-w-[145px]">
+              <label
+                htmlFor="filter-department"
+                className="block text-[11px] font-medium text-[var(--text-muted)]"
+              >
+                Departamento
+              </label>
+              <NativeSelect
+                id="filter-department"
+                value={departmentFilter}
+                onChange={(event) => {
+                  setDepartmentFilter(event.target.value);
+                  removeQueryParams(["departamento"]);
+                }}
+              >
+                <option value="">Todos</option>
+                {departments.map((dept) => (
+                  <option key={dept.id} value={String(dept.id)}>
+                    {dept.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+
+            <div className="space-y-1 min-w-0 sm:min-w-[130px]">
+              <label
+                htmlFor="filter-status"
+                className="block text-[11px] font-medium text-[var(--text-muted)]"
+              >
+                Status
+              </label>
+              <NativeSelect
+                id="filter-status"
+                value={statusFilter}
+                onChange={(event) => {
+                  setStatusFilter(event.target.value);
+                  if (attentionFilter) {
+                    setAttentionFilter(false);
+                  }
+                  removeQueryParams(["status", "atencao"]);
+                }}
+              >
+                <option value="">Todos</option>
+                {statuses.map((st) => (
+                  <option key={st.id} value={String(st.id)}>
+                    {st.status}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+
+            <div className="space-y-1 min-w-0 col-span-2 sm:col-span-1 sm:min-w-[145px]">
+              <label
+                htmlFor="filter-supply"
+                className="block text-[11px] font-medium text-[var(--text-muted)]"
+              >
+                Suprimento
+              </label>
+              <NativeSelect
+                id="filter-supply"
+                value={supplyFilter}
+                onChange={(event) => setSupplyFilter(event.target.value)}
+              >
+                <option value="">Todos</option>
+                {supplies.map((supply) => (
+                  <option key={supply.id} value={String(supply.id)}>
+                    {supply.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
           </div>
 
-          <div className="space-y-1 min-w-[130px]">
-            <label
-              htmlFor="filter-status"
-              className="block text-[11px] font-medium text-[var(--text-muted)]"
-            >
-              Status
-            </label>
-            <NativeSelect
-              id="filter-status"
-              value={statusFilter}
-              onChange={(event) => {
-                setStatusFilter(event.target.value);
-                if (attentionFilter) {
-                  setAttentionFilter(false);
-                }
-                removeQueryParams(["status", "atencao"]);
-              }}
-            >
-              <option value="">Todos</option>
-              {statuses.map((st) => (
-                <option key={st.id} value={String(st.id)}>
-                  {st.status}
-                </option>
-              ))}
-            </NativeSelect>
-          </div>
+          {(attentionFilter || hasActiveFilters) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {attentionFilter && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAttentionFilter(false);
+                    removeQueryParams(["atencao"]);
+                  }}
+                  aria-label="Remover filtro de atenção"
+                  className="t-press inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-xs font-medium bg-[var(--status-warn-bg)] text-[var(--status-warn)] cursor-pointer hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                >
+                  <span>Atenção (Ruim / Crítico)</span>
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
 
-          <div className="space-y-1 min-w-[145px]">
-            <label
-              htmlFor="filter-supply"
-              className="block text-[11px] font-medium text-[var(--text-muted)]"
-            >
-              Suprimento
-            </label>
-            <NativeSelect
-              id="filter-supply"
-              value={supplyFilter}
-              onChange={(event) => setSupplyFilter(event.target.value)}
-            >
-              <option value="">Todos</option>
-              {supplies.map((supply) => (
-                <option key={supply.id} value={String(supply.id)}>
-                  {supply.name}
-                </option>
-              ))}
-            </NativeSelect>
-          </div>
-
-          {attentionFilter && (
-            <button
-              type="button"
-              onClick={() => {
-                setAttentionFilter(false);
-                removeQueryParams(["atencao"]);
-              }}
-              aria-label="Remover filtro de atenção"
-              className="t-press inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-xs font-medium bg-[var(--status-warn-bg)] text-[var(--status-warn)] cursor-pointer hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
-            >
-              <span>Atenção (Ruim / Crítico)</span>
-              <X className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-          )}
-
-          {hasActiveFilters && (
-            <Button type="button" variant="ghost" onClick={clearAllFilters} className="h-9">
-              <X className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Limpar filtros</span>
-            </Button>
+              {hasActiveFilters && (
+                <Button type="button" variant="ghost" onClick={clearAllFilters} className="h-9">
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Limpar filtros</span>
+                </Button>
+              )}
+            </div>
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
           <Button
             type="button"
             variant="secondary"
             onClick={handleRefresh}
             disabled={refreshing}
+            className="flex-1 sm:flex-initial"
           >
             <RefreshCw className={cn("w-4 h-4", refreshing && "animate-spin")} aria-hidden="true" />
             <span>Atualizar</span>
           </Button>
 
           {canManage && (
-            <Button type="button" variant="primary" onClick={openCreateModal}>
+            <Button
+              type="button"
+              variant="primary"
+              onClick={openCreateModal}
+              className="flex-1 sm:flex-initial"
+            >
               <Plus className="w-4 h-4" aria-hidden="true" />
               <span>Nova impressora</span>
             </Button>
@@ -1330,113 +1358,200 @@ export function ImpressorasPage() {
                 }
               />
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-[13px] border-collapse">
-                  <thead>
-                    <tr className="text-xs font-medium text-[var(--text-muted)] border-b border-[var(--border)]">
-                      <th className="text-left py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
-                        Impressora
-                      </th>
-                      <th className="text-left py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
-                        Departamento
-                      </th>
-                      <th className="text-left py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
-                        Suprimento
-                      </th>
-                      <th className="text-left py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
-                        Status
-                      </th>
-                      <th className="text-left py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
-                        Próxima recarga
-                      </th>
-                      <th className="text-left py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
-                        Próxima limpeza
-                      </th>
-                      {canManage && (
-                        <th className="text-right py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap w-28">
-                          Ações
-                        </th>
-                      )}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredPrinters.map((printer) => {
-                      const info = maintenanceByPrinterId.get(printer.id);
+              <>
+                <div className="md:hidden divide-y divide-[var(--border-subtle)]">
+                  {filteredPrinters.map((printer) => {
+                    const info = maintenanceByPrinterId.get(printer.id);
 
-                      return (
-                        <tr
-                          key={printer.id}
-                          className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
-                        >
-                          <td className="py-2.5 px-3 first:pl-5 last:pr-5">
-                            <div className="font-medium text-[var(--text-primary)] leading-[1.3]">
+                    return (
+                      <div key={printer.id} className="p-4 space-y-3">
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="min-w-0">
+                            <div className="text-[13px] font-medium text-[var(--text-primary)] leading-[1.3] truncate">
                               {printer.name}
                             </div>
-                            <div className="flex flex-wrap items-center gap-1.5 mt-[3px] text-xs text-[var(--text-muted)]">
-                              <span>
-                                {printer.brand} · {printer.model}
-                              </span>
+                            <div className="text-xs text-[var(--text-muted)] mt-0.5 truncate">
+                              {printer.brand} · {printer.model}
+                            </div>
+                            <div className="mt-1.5">
                               <CopyableIp ip={printer.ip} />
                             </div>
-                          </td>
-                          <td className="py-2.5 px-3 first:pl-5 last:pr-5 text-[var(--text-secondary)]">
-                            {printer.department_id.name}
-                          </td>
-                          <td className="py-2.5 px-3 first:pl-5 last:pr-5 text-[var(--text-secondary)]">
-                            {printer.supply_id.name}
-                          </td>
-                          <td className="py-2.5 px-3 first:pl-5 last:pr-5">
-                            <Badge tone={getStatusTone(printer.status_id.name)} dot>
-                              {printer.status_id.name}
-                            </Badge>
-                          </td>
-                          <td className="py-2.5 px-3 first:pl-5 last:pr-5">
+                          </div>
+
+                          <Badge tone={getStatusTone(printer.status_id.name)} dot className="shrink-0">
+                            {printer.status_id.name}
+                          </Badge>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                          <div className="min-w-0">
+                            <div className="text-[11px] text-[var(--text-muted)]">Departamento</div>
+                            <div className="text-[var(--text-secondary)] truncate">
+                              {printer.department_id.name}
+                            </div>
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[11px] text-[var(--text-muted)]">Suprimento</div>
+                            <div className="text-[var(--text-secondary)] truncate">
+                              {printer.supply_id.name}
+                            </div>
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[11px] text-[var(--text-muted)]">Próxima recarga</div>
                             <MaintenanceForecastCell
                               date={info?.next_refill}
                               percentage={info?.refill_percentage}
                               variant="refill"
                             />
-                          </td>
-                          <td className="py-2.5 px-3 first:pl-5 last:pr-5">
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[11px] text-[var(--text-muted)]">Próxima limpeza</div>
                             <MaintenanceForecastCell
                               date={info?.next_cleaning}
                               percentage={info?.cleaning_percentage}
                               variant="cleaning"
                             />
-                          </td>
-                          {canManage && (
+                          </div>
+                        </div>
+
+                        {canManage && (
+                          <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-[var(--border-subtle)]">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`Editar impressora ${printer.name}`}
+                              onClick={() => openEditModal(printer)}
+                            >
+                              <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Editar</span>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`Excluir impressora ${printer.name}`}
+                              className="hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+                              onClick={() => openDeleteModal(printer)}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Excluir</span>
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-[13px] border-collapse">
+                    <thead>
+                      <tr className="text-xs font-medium text-[var(--text-muted)] border-b border-[var(--border)]">
+                        <th className="text-left py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
+                          Impressora
+                        </th>
+                        <th className="text-left py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
+                          Departamento
+                        </th>
+                        <th className="text-left py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
+                          Suprimento
+                        </th>
+                        <th className="text-left py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
+                          Status
+                        </th>
+                        <th className="text-left py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
+                          Próxima recarga
+                        </th>
+                        <th className="text-left py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
+                          Próxima limpeza
+                        </th>
+                        {canManage && (
+                          <th className="text-right py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap w-28">
+                            Ações
+                          </th>
+                        )}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredPrinters.map((printer) => {
+                        const info = maintenanceByPrinterId.get(printer.id);
+
+                        return (
+                          <tr
+                            key={printer.id}
+                            className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
+                          >
                             <td className="py-2.5 px-3 first:pl-5 last:pr-5">
-                              <div className="flex items-center justify-end gap-1">
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon-sm"
-                                  aria-label={`Editar impressora ${printer.name}`}
-                                  title="Editar"
-                                  onClick={() => openEditModal(printer)}
-                                >
-                                  <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon-sm"
-                                  aria-label={`Excluir impressora ${printer.name}`}
-                                  title="Excluir"
-                                  className="hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
-                                  onClick={() => openDeleteModal(printer)}
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                </Button>
+                              <div className="font-medium text-[var(--text-primary)] leading-[1.3]">
+                                {printer.name}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5 mt-[3px] text-xs text-[var(--text-muted)]">
+                                <span>
+                                  {printer.brand} · {printer.model}
+                                </span>
+                                <CopyableIp ip={printer.ip} />
                               </div>
                             </td>
-                          )}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                            <td className="py-2.5 px-3 first:pl-5 last:pr-5 text-[var(--text-secondary)]">
+                              {printer.department_id.name}
+                            </td>
+                            <td className="py-2.5 px-3 first:pl-5 last:pr-5 text-[var(--text-secondary)]">
+                              {printer.supply_id.name}
+                            </td>
+                            <td className="py-2.5 px-3 first:pl-5 last:pr-5">
+                              <Badge tone={getStatusTone(printer.status_id.name)} dot>
+                                {printer.status_id.name}
+                              </Badge>
+                            </td>
+                            <td className="py-2.5 px-3 first:pl-5 last:pr-5">
+                              <MaintenanceForecastCell
+                                date={info?.next_refill}
+                                percentage={info?.refill_percentage}
+                                variant="refill"
+                              />
+                            </td>
+                            <td className="py-2.5 px-3 first:pl-5 last:pr-5">
+                              <MaintenanceForecastCell
+                                date={info?.next_cleaning}
+                                percentage={info?.cleaning_percentage}
+                                variant="cleaning"
+                              />
+                            </td>
+                            {canManage && (
+                              <td className="py-2.5 px-3 first:pl-5 last:pr-5">
+                                <div className="flex items-center justify-end gap-1">
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    aria-label={`Editar impressora ${printer.name}`}
+                                    title="Editar"
+                                    onClick={() => openEditModal(printer)}
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    aria-label={`Excluir impressora ${printer.name}`}
+                                    title="Excluir"
+                                    className="hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+                                    onClick={() => openDeleteModal(printer)}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                  </Button>
+                                </div>
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </CardContent>
         </Card>

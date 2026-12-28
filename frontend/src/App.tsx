@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ShieldAlert } from "lucide-react";
 import {
   initialPrinters,
@@ -34,6 +34,24 @@ function AppShell() {
   const [recargas] = useState(initialRecargas);
   const [manutencoes] = useState(initialManutencoes);
   const [alertas] = useState(initialAlertas);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+
+  const closeMobileMenu = useCallback(() => {
+    setMobileMenuOpen(false);
+    requestAnimationFrame(() => {
+      menuButtonRef.current?.focus();
+    });
+  }, []);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 768px)");
+    const handleChange = (e: MediaQueryListEvent) => {
+      if (e.matches) setMobileMenuOpen(false);
+    };
+    mq.addEventListener("change", handleChange);
+    return () => mq.removeEventListener("change", handleChange);
+  }, []);
 
   const isLoginRoute = pathname === LOGIN_PATH;
   const matchedRoute = getRouteByPath(pathname);
@@ -60,7 +78,7 @@ function AppShell() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)] text-[var(--text-muted)] text-xs font-sans antialiased">
+      <div className="min-h-screen min-h-dvh overflow-x-clip flex items-center justify-center bg-[var(--bg-canvas)] text-[var(--text-muted)] text-xs font-sans antialiased">
         Carregando sessão...
       </div>
     );
@@ -73,7 +91,7 @@ function AppShell() {
   // Block app shell & API calls until mandatory first-access password change is completed.
   if (user?.first_access) {
     return (
-      <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] font-sans antialiased">
+      <div className="min-h-screen min-h-dvh overflow-x-clip bg-[var(--bg-canvas)] text-[var(--text-primary)] font-sans antialiased">
         <FirstAccessModal />
       </div>
     );
@@ -84,14 +102,25 @@ function AppShell() {
   const canAccessRoute = hasRole(activeRoute.minRole);
 
   return (
-    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] font-sans antialiased">
-      <Sidebar activePage={activePage} onSelectPage={navigateToPage} />
+    <div className="flex min-h-screen min-h-dvh overflow-x-clip bg-[var(--bg-canvas)] text-[var(--text-primary)] font-sans antialiased">
+      <Sidebar
+        activePage={activePage}
+        onSelectPage={navigateToPage}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={closeMobileMenu}
+      />
 
       <div className="flex-1 flex flex-col min-w-0">
-        <Topbar activePage={activePage} onSelectPage={navigateToPage} />
+        <Topbar
+          activePage={activePage}
+          onSelectPage={navigateToPage}
+          mobileMenuOpen={mobileMenuOpen}
+          onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
+          menuButtonRef={menuButtonRef}
+        />
 
         <main className="flex-1 overflow-y-auto">
-          <div key={activePage} className="t-panel-reveal max-w-6xl mx-auto px-6 py-6">
+          <div key={activePage} className="t-panel-reveal max-w-6xl mx-auto px-3.5 py-4 sm:px-6 sm:py-6">
             {!canAccessRoute ? (
               <Card>
                 <CardContent className="py-10 flex flex-col items-center text-center gap-3">

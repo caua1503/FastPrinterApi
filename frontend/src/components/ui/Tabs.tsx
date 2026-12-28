@@ -29,8 +29,8 @@ export function UnderlineTabs<T extends string = string>({
       role="tablist"
       aria-label={ariaLabel}
       className={cn(
-        "flex items-center border-b border-[var(--border)] overflow-x-auto",
-        size === "sm" ? "gap-[18px]" : "gap-5",
+        "flex items-center border-b border-[var(--border)] overflow-x-auto no-scrollbar max-w-full",
+        size === "sm" ? "gap-4 sm:gap-[18px]" : "gap-4 sm:gap-5",
         className
       )}
     >
@@ -44,8 +44,7 @@ export function UnderlineTabs<T extends string = string>({
             aria-selected={active}
             onClick={() => onChange(item.value)}
             className={cn(
-              "t-press relative inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 -mb-px px-0 text-[13px] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
-              size === "sm" ? "py-3" : "py-3",
+              "t-press relative inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 -mb-px px-0 py-3 text-[13px] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
               active
                 ? "border-[var(--accent)] text-[var(--text-primary)] font-semibold"
                 : "border-transparent text-[var(--text-muted)] font-medium hover:text-[var(--text-primary)]"

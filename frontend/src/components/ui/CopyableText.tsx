@@ -94,7 +94,7 @@ export function CopyableText({
       aria-label={ariaLabel}
       title={copied ? "Copiado" : `Copiar ${label || value}`}
       className={cn(
-        "t-press inline-flex items-center gap-[5px] rounded-[5px] px-1.5 py-[1px] bg-[var(--bg-subtle)] border border-transparent hover:border-[var(--border)] text-[11px] leading-[1.5] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
+        "t-press inline-flex items-center gap-[5px] max-w-full min-w-0 rounded-[5px] px-1.5 py-[1px] bg-[var(--bg-subtle)] border border-transparent hover:border-[var(--border)] text-[11px] leading-[1.5] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
         mono && "font-mono tabular-nums",
         copied &&
           "text-[var(--status-ok)] hover:text-[var(--status-ok)] border-[var(--status-ok)]/35 hover:border-[var(--status-ok)]/45",

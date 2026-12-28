@@ -133,14 +133,14 @@ function ModalDialog({
           onClose();
         }
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-[2px]"
     >
-      <Card className="t-panel-reveal w-full max-w-md bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
-        <CardHeader className="flex-col items-start gap-1">
+      <Card className="t-panel-reveal w-full max-w-lg max-h-[90dvh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
+        <CardHeader className="flex-col items-start gap-1 shrink-0">
           <CardTitle id={titleId}>{title}</CardTitle>
           {description && <CardDescription>{description}</CardDescription>}
         </CardHeader>
-        <CardContent>{children}</CardContent>
+        <CardContent className="overflow-y-auto flex-1 min-h-0">{children}</CardContent>
       </Card>
     </div>
   );
@@ -149,12 +149,12 @@ function ModalDialog({
 function ManutencoesSkeleton() {
   return (
     <div className="space-y-4" aria-busy="true" aria-label="Carregando histórico de manutenções">
-      <div className="h-10 w-80 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+      <div className="h-10 w-full max-w-80 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="h-9 w-52 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
-          <div className="h-9 w-44 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
-          <div className="h-9 w-72 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div className="h-9 w-full sm:w-52 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+          <div className="h-9 w-full sm:w-44 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+          <div className="h-9 w-full sm:w-72 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
         </div>
         <div className="flex items-center gap-2">
           <div className="h-9 w-24 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
@@ -165,11 +165,11 @@ function ManutencoesSkeleton() {
         <CardContent className="p-0">
           <div className="divide-y divide-[var(--border-subtle)]">
             {Array.from({ length: 5 }).map((_, idx) => (
-              <div key={idx} className="flex items-center gap-4 px-5 py-3">
-                <div className="h-4 w-36 rounded bg-[var(--bg-subtle)] animate-pulse" />
-                <div className="h-5 w-24 rounded-full bg-[var(--bg-subtle)] animate-pulse" />
-                <div className="h-4 flex-1 max-w-xs rounded bg-[var(--bg-subtle)] animate-pulse" />
-                <div className="h-4 w-20 rounded bg-[var(--bg-subtle)] animate-pulse" />
+              <div key={idx} className="flex items-center gap-3 sm:gap-4 px-4 sm:px-5 py-3">
+                <div className="h-4 flex-1 min-w-0 max-w-36 rounded bg-[var(--bg-subtle)] animate-pulse" />
+                <div className="h-5 w-20 sm:w-24 rounded-full bg-[var(--bg-subtle)] animate-pulse shrink-0" />
+                <div className="h-4 flex-1 max-w-xs rounded bg-[var(--bg-subtle)] animate-pulse hidden sm:block" />
+                <div className="h-4 w-20 rounded bg-[var(--bg-subtle)] animate-pulse hidden md:block" />
               </div>
             ))}
           </div>
@@ -864,9 +864,9 @@ export function ManutencoesPage() {
             ]}
           />
 
-          <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
-              <div className="relative flex-1 min-w-[180px] sm:max-w-[220px]">
+              <div className="relative min-w-0 w-full sm:w-auto sm:flex-1 sm:min-w-[180px] sm:max-w-[220px]">
                 <Search
                   className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none"
                   aria-hidden="true"
@@ -903,11 +903,11 @@ export function ManutencoesPage() {
                 </NativeSelect>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto max-w-full">
                 <div
                   role="group"
                   aria-label="Período rápido"
-                  className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)]"
+                  className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)] shrink-0"
                 >
                   {PERIOD_PRESETS.map((preset) => {
                     const selected = activePreset === preset.key;
@@ -930,7 +930,7 @@ export function ManutencoesPage() {
                   })}
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                   <Input
                     type="date"
                     value={timeStart}
@@ -952,7 +952,7 @@ export function ManutencoesPage() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center justify-end gap-2 w-full xl:w-auto shrink-0">
               <Button
                 type="button"
                 variant="secondary"
@@ -1043,104 +1043,172 @@ export function ManutencoesPage() {
                         }
                       />
                     ) : (
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-[13px] border-collapse">
-                          <thead>
-                            <tr className="border-b border-[var(--border)]">
-                              <th className="text-left py-2.5 pl-5 pr-3 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
-                                Impressora
-                              </th>
-                              <th className="text-left py-2.5 px-3 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
-                                Tipo / Descrição
-                              </th>
-                              <th
-                                className={cn(
-                                  "text-left py-2.5 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap w-32",
-                                  canManage ? "px-3" : "pl-3 pr-5"
-                                )}
-                              >
-                                Data
-                              </th>
-                              {canManage && (
-                                <th className="text-right py-2.5 pl-3 pr-5 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap w-24">
-                                  Ações
-                                </th>
-                              )}
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {filteredMaintenanceItems.map((item) => {
-                              const printer = printerById.get(item.printer_id);
-                              const printerName = printer?.name ?? `Impressora #${item.printer_id}`;
-                              const departmentName = printer?.department_id?.name;
+                      <>
+                        <div className="md:hidden divide-y divide-[var(--border-subtle)]">
+                          {filteredMaintenanceItems.map((item) => {
+                            const printer = printerById.get(item.printer_id);
+                            const printerName = printer?.name ?? `Impressora #${item.printer_id}`;
+                            const departmentName = printer?.department_id?.name;
 
-                              return (
-                                <tr
-                                  key={item.id}
-                                  className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
-                                >
-                                  <td className="py-2.5 pl-5 pr-3 align-middle">
-                                    <div className="font-medium text-[var(--text-primary)]">
+                            return (
+                              <div key={item.id} className="p-4 space-y-2">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="text-[13px] font-medium text-[var(--text-primary)] truncate">
                                       {printerName}
                                     </div>
                                     {departmentName && (
-                                      <div className="text-xs text-[var(--text-muted)]">
+                                      <div className="text-xs text-[var(--text-muted)] truncate">
                                         {departmentName}
                                       </div>
                                     )}
-                                  </td>
-                                  <td className="py-2.5 px-3 align-middle">
-                                    <div className="font-medium text-[var(--text-primary)]">
-                                      {item.event_type}
-                                    </div>
-                                    {item.description?.trim() && (
-                                      <div className="text-xs text-[var(--text-muted)] mt-0.5">
-                                        {item.description.trim()}
-                                      </div>
-                                    )}
-                                  </td>
-                                  <td
-                                    className={cn(
-                                      "py-2.5 align-middle text-[var(--text-secondary)] tabular-nums whitespace-nowrap",
-                                      canManage ? "px-3" : "pl-3 pr-5"
-                                    )}
-                                  >
+                                  </div>
+                                  <span className="text-xs text-[var(--text-secondary)] tabular-nums shrink-0">
                                     {formatDate(item.date)}
-                                  </td>
-                                  {canManage && (
-                                    <td className="py-2.5 pl-3 pr-5 align-middle">
-                                      <div className="flex items-center justify-end gap-1">
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="icon-sm"
-                                          className="size-8"
-                                          aria-label={`Editar manutenção de ${printerName} em ${formatDate(item.date)}`}
-                                          title="Editar"
-                                          onClick={() => openEditMaintenanceModal(item)}
-                                        >
-                                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                                        </Button>
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="icon-sm"
-                                          className="size-8 hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
-                                          aria-label={`Excluir manutenção de ${printerName} em ${formatDate(item.date)}`}
-                                          title="Excluir"
-                                          onClick={() => openDeleteMaintenanceModal(item)}
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                        </Button>
-                                      </div>
-                                    </td>
+                                  </span>
+                                </div>
+
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="text-xs font-medium text-[var(--text-primary)]">
+                                    {item.event_type}
+                                  </div>
+                                  {item.description?.trim() && (
+                                    <p className="text-xs text-[var(--text-muted)] break-words">
+                                      {item.description.trim()}
+                                    </p>
                                   )}
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
+                                </div>
+
+                                {canManage && (
+                                  <div className="flex items-center justify-end gap-1 pt-1">
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon-sm"
+                                      className="size-8"
+                                      aria-label={`Editar manutenção de ${printerName} em ${formatDate(item.date)}`}
+                                      title="Editar"
+                                      onClick={() => openEditMaintenanceModal(item)}
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon-sm"
+                                      className="size-8 hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+                                      aria-label={`Excluir manutenção de ${printerName} em ${formatDate(item.date)}`}
+                                      title="Excluir"
+                                      onClick={() => openDeleteMaintenanceModal(item)}
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                    </Button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        <div className="hidden md:block overflow-x-auto">
+                          <table className="w-full text-[13px] border-collapse">
+                            <thead>
+                              <tr className="border-b border-[var(--border)]">
+                                <th className="text-left py-2.5 pl-5 pr-3 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
+                                  Impressora
+                                </th>
+                                <th className="text-left py-2.5 px-3 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
+                                  Tipo / Descrição
+                                </th>
+                                <th
+                                  className={cn(
+                                    "text-left py-2.5 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap w-32",
+                                    canManage ? "px-3" : "pl-3 pr-5"
+                                  )}
+                                >
+                                  Data
+                                </th>
+                                {canManage && (
+                                  <th className="text-right py-2.5 pl-3 pr-5 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap w-24">
+                                    Ações
+                                  </th>
+                                )}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {filteredMaintenanceItems.map((item) => {
+                                const printer = printerById.get(item.printer_id);
+                                const printerName = printer?.name ?? `Impressora #${item.printer_id}`;
+                                const departmentName = printer?.department_id?.name;
+
+                                return (
+                                  <tr
+                                    key={item.id}
+                                    className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
+                                  >
+                                    <td className="py-2.5 pl-5 pr-3 align-middle">
+                                      <div className="font-medium text-[var(--text-primary)]">
+                                        {printerName}
+                                      </div>
+                                      {departmentName && (
+                                        <div className="text-xs text-[var(--text-muted)]">
+                                          {departmentName}
+                                        </div>
+                                      )}
+                                    </td>
+                                    <td className="py-2.5 px-3 align-middle">
+                                      <div className="font-medium text-[var(--text-primary)]">
+                                        {item.event_type}
+                                      </div>
+                                      {item.description?.trim() && (
+                                        <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                                          {item.description.trim()}
+                                        </div>
+                                      )}
+                                    </td>
+                                    <td
+                                      className={cn(
+                                        "py-2.5 align-middle text-[var(--text-secondary)] tabular-nums whitespace-nowrap",
+                                        canManage ? "px-3" : "pl-3 pr-5"
+                                      )}
+                                    >
+                                      {formatDate(item.date)}
+                                    </td>
+                                    {canManage && (
+                                      <td className="py-2.5 pl-3 pr-5 align-middle">
+                                        <div className="flex items-center justify-end gap-1">
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon-sm"
+                                            className="size-8"
+                                            aria-label={`Editar manutenção de ${printerName} em ${formatDate(item.date)}`}
+                                            title="Editar"
+                                            onClick={() => openEditMaintenanceModal(item)}
+                                          >
+                                            <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                          </Button>
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon-sm"
+                                            className="size-8 hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+                                            aria-label={`Excluir manutenção de ${printerName} em ${formatDate(item.date)}`}
+                                            title="Excluir"
+                                            onClick={() => openDeleteMaintenanceModal(item)}
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                          </Button>
+                                        </div>
+                                      </td>
+                                    )}
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </>
                     )}
                   </CardContent>
                 </Card>
@@ -1188,104 +1256,172 @@ export function ManutencoesPage() {
                         }
                       />
                     ) : (
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-[13px] border-collapse">
-                          <thead>
-                            <tr className="border-b border-[var(--border)]">
-                              <th className="text-left py-2.5 pl-5 pr-3 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
-                                Impressora
-                              </th>
-                              <th className="text-left py-2.5 px-3 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
-                                Tipo / Descrição
-                              </th>
-                              <th
-                                className={cn(
-                                  "text-left py-2.5 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap w-32",
-                                  canManage ? "px-3" : "pl-3 pr-5"
-                                )}
-                              >
-                                Data
-                              </th>
-                              {canManage && (
-                                <th className="text-right py-2.5 pl-3 pr-5 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap w-24">
-                                  Ações
-                                </th>
-                              )}
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {filteredTrashItems.map((item) => {
-                              const printer = printerById.get(item.printer_id);
-                              const printerName = printer?.name ?? `Impressora #${item.printer_id}`;
-                              const departmentName = printer?.department_id?.name;
+                      <>
+                        <div className="md:hidden divide-y divide-[var(--border-subtle)]">
+                          {filteredTrashItems.map((item) => {
+                            const printer = printerById.get(item.printer_id);
+                            const printerName = printer?.name ?? `Impressora #${item.printer_id}`;
+                            const departmentName = printer?.department_id?.name;
 
-                              return (
-                                <tr
-                                  key={item.id}
-                                  className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
-                                >
-                                  <td className="py-2.5 pl-5 pr-3 align-middle">
-                                    <div className="font-medium text-[var(--text-primary)]">
+                            return (
+                              <div key={item.id} className="p-4 space-y-2">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="text-[13px] font-medium text-[var(--text-primary)] truncate">
                                       {printerName}
                                     </div>
                                     {departmentName && (
-                                      <div className="text-xs text-[var(--text-muted)]">
+                                      <div className="text-xs text-[var(--text-muted)] truncate">
                                         {departmentName}
                                       </div>
                                     )}
-                                  </td>
-                                  <td className="py-2.5 px-3 align-middle">
-                                    <div className="font-medium text-[var(--text-primary)]">
-                                      Limpeza de lixeira
-                                    </div>
-                                    {item.description?.trim() && (
-                                      <div className="text-xs text-[var(--text-muted)] mt-0.5">
-                                        {item.description.trim()}
-                                      </div>
-                                    )}
-                                  </td>
-                                  <td
-                                    className={cn(
-                                      "py-2.5 align-middle text-[var(--text-secondary)] tabular-nums whitespace-nowrap",
-                                      canManage ? "px-3" : "pl-3 pr-5"
-                                    )}
-                                  >
+                                  </div>
+                                  <span className="text-xs text-[var(--text-secondary)] tabular-nums shrink-0">
                                     {formatDate(item.date)}
-                                  </td>
-                                  {canManage && (
-                                    <td className="py-2.5 pl-3 pr-5 align-middle">
-                                      <div className="flex items-center justify-end gap-1">
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="icon-sm"
-                                          className="size-8"
-                                          aria-label={`Editar limpeza de ${printerName} em ${formatDate(item.date)}`}
-                                          title="Editar"
-                                          onClick={() => openEditTrashModal(item)}
-                                        >
-                                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                                        </Button>
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="icon-sm"
-                                          className="size-8 hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
-                                          aria-label={`Excluir limpeza de ${printerName} em ${formatDate(item.date)}`}
-                                          title="Excluir"
-                                          onClick={() => openDeleteTrashModal(item)}
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                        </Button>
-                                      </div>
-                                    </td>
+                                  </span>
+                                </div>
+
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="text-xs font-medium text-[var(--text-primary)]">
+                                    Limpeza de lixeira
+                                  </div>
+                                  {item.description?.trim() && (
+                                    <p className="text-xs text-[var(--text-muted)] break-words">
+                                      {item.description.trim()}
+                                    </p>
                                   )}
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
+                                </div>
+
+                                {canManage && (
+                                  <div className="flex items-center justify-end gap-1 pt-1">
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon-sm"
+                                      className="size-8"
+                                      aria-label={`Editar limpeza de ${printerName} em ${formatDate(item.date)}`}
+                                      title="Editar"
+                                      onClick={() => openEditTrashModal(item)}
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon-sm"
+                                      className="size-8 hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+                                      aria-label={`Excluir limpeza de ${printerName} em ${formatDate(item.date)}`}
+                                      title="Excluir"
+                                      onClick={() => openDeleteTrashModal(item)}
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                    </Button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        <div className="hidden md:block overflow-x-auto">
+                          <table className="w-full text-[13px] border-collapse">
+                            <thead>
+                              <tr className="border-b border-[var(--border)]">
+                                <th className="text-left py-2.5 pl-5 pr-3 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
+                                  Impressora
+                                </th>
+                                <th className="text-left py-2.5 px-3 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
+                                  Tipo / Descrição
+                                </th>
+                                <th
+                                  className={cn(
+                                    "text-left py-2.5 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap w-32",
+                                    canManage ? "px-3" : "pl-3 pr-5"
+                                  )}
+                                >
+                                  Data
+                                </th>
+                                {canManage && (
+                                  <th className="text-right py-2.5 pl-3 pr-5 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap w-24">
+                                    Ações
+                                  </th>
+                                )}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {filteredTrashItems.map((item) => {
+                                const printer = printerById.get(item.printer_id);
+                                const printerName = printer?.name ?? `Impressora #${item.printer_id}`;
+                                const departmentName = printer?.department_id?.name;
+
+                                return (
+                                  <tr
+                                    key={item.id}
+                                    className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
+                                  >
+                                    <td className="py-2.5 pl-5 pr-3 align-middle">
+                                      <div className="font-medium text-[var(--text-primary)]">
+                                        {printerName}
+                                      </div>
+                                      {departmentName && (
+                                        <div className="text-xs text-[var(--text-muted)]">
+                                          {departmentName}
+                                        </div>
+                                      )}
+                                    </td>
+                                    <td className="py-2.5 px-3 align-middle">
+                                      <div className="font-medium text-[var(--text-primary)]">
+                                        Limpeza de lixeira
+                                      </div>
+                                      {item.description?.trim() && (
+                                        <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                                          {item.description.trim()}
+                                        </div>
+                                      )}
+                                    </td>
+                                    <td
+                                      className={cn(
+                                        "py-2.5 align-middle text-[var(--text-secondary)] tabular-nums whitespace-nowrap",
+                                        canManage ? "px-3" : "pl-3 pr-5"
+                                      )}
+                                    >
+                                      {formatDate(item.date)}
+                                    </td>
+                                    {canManage && (
+                                      <td className="py-2.5 pl-3 pr-5 align-middle">
+                                        <div className="flex items-center justify-end gap-1">
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon-sm"
+                                            className="size-8"
+                                            aria-label={`Editar limpeza de ${printerName} em ${formatDate(item.date)}`}
+                                            title="Editar"
+                                            onClick={() => openEditTrashModal(item)}
+                                          >
+                                            <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                          </Button>
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon-sm"
+                                            className="size-8 hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+                                            aria-label={`Excluir limpeza de ${printerName} em ${formatDate(item.date)}`}
+                                            title="Excluir"
+                                            onClick={() => openDeleteTrashModal(item)}
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                          </Button>
+                                        </div>
+                                      </td>
+                                    )}
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </>
                     )}
                   </CardContent>
                 </Card>
@@ -1418,10 +1554,11 @@ export function ManutencoesPage() {
               />
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-1">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
               <Button
                 type="button"
                 variant="secondary"
+                className="w-full sm:w-auto"
                 disabled={maintenanceSubmitting}
                 onClick={closeMaintenanceModal}
               >
@@ -1430,6 +1567,7 @@ export function ManutencoesPage() {
               <Button
                 type="submit"
                 variant="primary"
+                className="w-full sm:w-auto"
                 disabled={maintenanceSubmitting || (!editingMaintenance && printers.length === 0)}
               >
                 {maintenanceSubmitting ? "Salvando..." : "Salvar"}
@@ -1456,10 +1594,11 @@ export function ManutencoesPage() {
                 {deleteMaintenanceError}
               </div>
             )}
-            <div className="flex items-center justify-end gap-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
               <Button
                 type="button"
                 variant="secondary"
+                className="w-full sm:w-auto"
                 disabled={deleteMaintenanceSubmitting}
                 onClick={closeDeleteMaintenanceModal}
               >
@@ -1468,6 +1607,7 @@ export function ManutencoesPage() {
               <Button
                 type="button"
                 variant="destructive"
+                className="w-full sm:w-auto"
                 disabled={deleteMaintenanceSubmitting}
                 onClick={() => void handleConfirmDeleteMaintenance()}
               >
@@ -1572,10 +1712,11 @@ export function ManutencoesPage() {
               />
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-1">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
               <Button
                 type="button"
                 variant="secondary"
+                className="w-full sm:w-auto"
                 disabled={trashSubmitting}
                 onClick={closeTrashModal}
               >
@@ -1584,6 +1725,7 @@ export function ManutencoesPage() {
               <Button
                 type="submit"
                 variant="primary"
+                className="w-full sm:w-auto"
                 disabled={trashSubmitting || (!editingTrash && printers.length === 0)}
               >
                 {trashSubmitting ? "Salvando..." : "Salvar"}
@@ -1610,10 +1752,11 @@ export function ManutencoesPage() {
                 {deleteTrashError}
               </div>
             )}
-            <div className="flex items-center justify-end gap-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
               <Button
                 type="button"
                 variant="secondary"
+                className="w-full sm:w-auto"
                 disabled={deleteTrashSubmitting}
                 onClick={closeDeleteTrashModal}
               >
@@ -1622,6 +1765,7 @@ export function ManutencoesPage() {
               <Button
                 type="button"
                 variant="destructive"
+                className="w-full sm:w-auto"
                 disabled={deleteTrashSubmitting}
                 onClick={() => void handleConfirmDeleteTrash()}
               >

@@ -19,6 +19,7 @@ import {
   Card,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
 } from "../components/ui/card";
@@ -44,12 +45,12 @@ function DepartmentsSkeleton() {
       <CardContent className="p-0">
         <div className="divide-y divide-[var(--border-subtle)]">
           {Array.from({ length: 5 }).map((_, idx) => (
-            <div key={idx} className="flex items-center justify-between gap-4 px-5 py-2.5">
-              <div className="space-y-1.5 flex-1">
-                <div className="h-4 w-40 rounded bg-[var(--bg-subtle)] animate-pulse" />
-                <div className="h-3 w-64 rounded bg-[var(--bg-subtle)] animate-pulse" />
+            <div key={idx} className="flex items-center justify-between gap-4 px-4 sm:px-5 py-2.5">
+              <div className="space-y-1.5 flex-1 min-w-0">
+                <div className="h-4 w-32 sm:w-40 rounded bg-[var(--bg-subtle)] animate-pulse" />
+                <div className="h-3 w-full max-w-[16rem] rounded bg-[var(--bg-subtle)] animate-pulse" />
               </div>
-              <div className="h-4 w-28 rounded bg-[var(--bg-subtle)] animate-pulse" />
+              <div className="h-4 w-20 sm:w-28 shrink-0 rounded bg-[var(--bg-subtle)] animate-pulse" />
             </div>
           ))}
         </div>
@@ -115,10 +116,10 @@ function DepartmentFormModal({
           onClose();
         }
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-[2px]"
     >
-      <Card className="t-panel-reveal w-full max-w-md bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
-        <CardHeader className="flex-col items-start gap-1">
+      <Card className="t-panel-reveal w-full max-w-md max-h-[90dvh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
+        <CardHeader className="shrink-0 flex-col items-start gap-1">
           <CardTitle id="department-form-title">
             {isEditing ? "Editar departamento" : "Novo departamento"}
           </CardTitle>
@@ -129,8 +130,8 @@ function DepartmentFormModal({
           </CardDescription>
         </CardHeader>
 
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0" noValidate>
+          <CardContent className="flex-1 min-h-0 overflow-y-auto space-y-4">
             {activeError && (
               <div
                 role="alert"
@@ -179,22 +180,28 @@ function DepartmentFormModal({
                 className="w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors outline-none resize-y focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
               />
             </div>
+          </CardContent>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={submitting}
-                onClick={onClose}
-              >
-                Cancelar
-              </Button>
-              <Button type="submit" variant="primary" disabled={submitting}>
-                {submitting ? "Salvando..." : isEditing ? "Salvar alterações" : "Criar departamento"}
-              </Button>
-            </div>
-          </form>
-        </CardContent>
+          <CardFooter className="shrink-0 flex-col-reverse items-stretch sm:flex-row sm:items-center sm:justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={submitting}
+              onClick={onClose}
+              className="w-full sm:w-auto"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={submitting}
+              className="w-full sm:w-auto"
+            >
+              {submitting ? "Salvando..." : isEditing ? "Salvar alterações" : "Criar departamento"}
+            </Button>
+          </CardFooter>
+        </form>
       </Card>
     </div>
   );
@@ -235,10 +242,10 @@ function DeleteDepartmentModal({
           onClose();
         }
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-[2px]"
     >
-      <Card className="t-panel-reveal w-full max-w-md bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
-        <CardHeader className="flex-col items-start gap-1">
+      <Card className="t-panel-reveal w-full max-w-md max-h-[90dvh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
+        <CardHeader className="shrink-0 flex-col items-start gap-1">
           <CardTitle id="department-delete-title">Excluir departamento</CardTitle>
           <CardDescription>
             Tem certeza que deseja excluir{" "}
@@ -247,7 +254,7 @@ function DeleteDepartmentModal({
           </CardDescription>
         </CardHeader>
 
-        <CardContent className="space-y-4">
+        <CardContent className="flex-1 min-h-0 overflow-y-auto space-y-4">
           {error && (
             <div
               role="alert"
@@ -257,11 +264,23 @@ function DeleteDepartmentModal({
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2">
-            <Button type="button" variant="secondary" disabled={deleting} onClick={onClose}>
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={deleting}
+              onClick={onClose}
+              className="w-full sm:w-auto"
+            >
               Cancelar
             </Button>
-            <Button type="button" variant="destructive" disabled={deleting} onClick={onConfirm}>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deleting}
+              onClick={onConfirm}
+              className="w-full sm:w-auto"
+            >
               {deleting ? "Excluindo..." : "Excluir"}
             </Button>
           </div>
@@ -561,7 +580,7 @@ export function DepartamentosPage() {
   const hasSearchFilter = searchTerm.trim() !== "";
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 min-w-0">
       {conflictError && (
         <div
           role="alert"
@@ -581,9 +600,9 @@ export function DepartamentosPage() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-wrap items-end gap-2.5 flex-1 min-w-[240px]">
-          <div className="space-y-1 flex-1 min-w-[200px] max-w-[300px]">
+      <div className="flex flex-col items-stretch sm:flex-row sm:items-end sm:justify-between gap-2.5">
+        <div className="flex flex-col sm:flex-row sm:items-end gap-2.5 min-w-0 w-full sm:flex-1">
+          <div className="space-y-1 min-w-0 w-full sm:w-auto sm:flex-1 sm:min-w-[200px] sm:max-w-[300px]">
             <label
               htmlFor="department-search"
               className="block text-[11px] font-medium text-[var(--text-muted)]"
@@ -607,25 +626,31 @@ export function DepartamentosPage() {
           </div>
 
           {(isPreviewMode || hasLoaded) && (
-            <span className="text-xs text-[var(--text-muted)] tabular-nums pb-2 whitespace-nowrap">
+            <span className="text-xs text-[var(--text-muted)] tabular-nums sm:pb-2 whitespace-nowrap">
               {totalCountLabel}
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:shrink-0">
           <Button
             type="button"
             variant="secondary"
             onClick={handleRefresh}
             disabled={refreshing || isInitialLoading}
+            className="flex-1 sm:flex-initial"
           >
             <RefreshCw className={cn("w-4 h-4", refreshing && "animate-spin")} aria-hidden="true" />
             <span>Atualizar</span>
           </Button>
 
           {canManage && (
-            <Button type="button" variant="primary" onClick={openCreateModal}>
+            <Button
+              type="button"
+              variant="primary"
+              onClick={openCreateModal}
+              className="flex-1 sm:flex-initial"
+            >
               <Plus className="w-4 h-4" aria-hidden="true" />
               <span>Novo departamento</span>
             </Button>
@@ -706,90 +731,156 @@ export function DepartamentosPage() {
                     }
                   />
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-[13px] border-collapse">
-                      <thead>
-                        <tr className="text-xs font-medium text-[var(--text-muted)] border-b border-[var(--border)]">
-                          <th className="text-left py-2.5 pl-5 pr-3 font-medium">Departamento</th>
-                          <th
-                            className={cn(
-                              "text-left py-2.5 font-medium",
-                              canManage ? "px-3" : "pl-3 pr-5"
-                            )}
-                          >
-                            Impressoras
-                          </th>
-                          {canManage && (
-                            <th className="text-right py-2.5 pl-3 pr-5 font-medium w-28">Ações</th>
-                          )}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredDepartments.map((dept) => {
-                          const printerCount = printerCountByDeptId.get(dept.id) ?? 0;
+                  <>
+                    <div className="sm:hidden divide-y divide-[var(--border-subtle)]">
+                      {filteredDepartments.map((dept) => {
+                        const printerCount = printerCountByDeptId.get(dept.id) ?? 0;
 
-                          return (
-                            <tr
-                              key={dept.id}
-                              className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
-                            >
-                              <td className="py-2.5 pl-5 pr-3">
-                                <div className="font-medium text-[var(--text-primary)]">
+                        return (
+                          <div key={dept.id} className="p-4 space-y-2.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0 flex-1">
+                                <div className="font-medium text-[13px] text-[var(--text-primary)] break-words">
                                   {dept.name}
                                 </div>
                                 {dept.description?.trim() && (
-                                  <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                                  <div className="text-xs text-[var(--text-muted)] mt-0.5 break-words">
                                     {dept.description.trim()}
                                   </div>
                                 )}
-                              </td>
-                              <td className={cn("py-2.5", canManage ? "px-3" : "pl-3 pr-5")}>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    navigateToPage("impressoras", {
-                                      query: { departamento: dept.id },
-                                    })
-                                  }
-                                  aria-label={`Ver impressoras do departamento ${dept.name}`}
-                                  className="t-press inline-flex items-center text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] px-1.5 py-1 rounded-md tabular-nums cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
-                                >
-                                  {printersLoaded ? `${printerCount} impressora(s) →` : "—"}
-                                </button>
-                              </td>
+                              </div>
+
                               {canManage && (
-                                <td className="py-2.5 pl-3 pr-5">
-                                  <div className="flex items-center justify-end gap-1">
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon-sm"
-                                      aria-label={`Editar departamento ${dept.name}`}
-                                      title="Editar"
-                                      onClick={() => openEditModal(dept)}
-                                    >
-                                      <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                                    </Button>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon-sm"
-                                      aria-label={`Excluir departamento ${dept.name}`}
-                                      title="Excluir"
-                                      className="hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
-                                      onClick={() => openDeleteModal(dept)}
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                    </Button>
-                                  </div>
-                                </td>
+                                <div className="flex items-center gap-1 shrink-0 -mr-1 -mt-1">
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    aria-label={`Editar departamento ${dept.name}`}
+                                    title="Editar"
+                                    onClick={() => openEditModal(dept)}
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    aria-label={`Excluir departamento ${dept.name}`}
+                                    title="Excluir"
+                                    className="hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+                                    onClick={() => openDeleteModal(dept)}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                  </Button>
+                                </div>
                               )}
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  navigateToPage("impressoras", {
+                                    query: { departamento: dept.id },
+                                  })
+                                }
+                                aria-label={`Ver impressoras do departamento ${dept.name}`}
+                                className="t-press inline-flex items-center whitespace-nowrap text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] px-1.5 py-1 -ml-1.5 rounded-md tabular-nums cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                              >
+                                {printersLoaded ? `${printerCount} impressora(s) →` : "—"}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="hidden sm:block overflow-x-auto">
+                      <table className="w-full text-[13px] border-collapse">
+                        <thead>
+                          <tr className="text-xs font-medium text-[var(--text-muted)] border-b border-[var(--border)]">
+                            <th className="text-left py-2.5 pl-5 pr-3 font-medium">Departamento</th>
+                            <th
+                              className={cn(
+                                "text-left py-2.5 font-medium",
+                                canManage ? "px-3" : "pl-3 pr-5"
+                              )}
+                            >
+                              Impressoras
+                            </th>
+                            {canManage && (
+                              <th className="text-right py-2.5 pl-3 pr-5 font-medium w-28">Ações</th>
+                            )}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredDepartments.map((dept) => {
+                            const printerCount = printerCountByDeptId.get(dept.id) ?? 0;
+
+                            return (
+                              <tr
+                                key={dept.id}
+                                className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
+                              >
+                                <td className="py-2.5 pl-5 pr-3">
+                                  <div className="font-medium text-[var(--text-primary)]">
+                                    {dept.name}
+                                  </div>
+                                  {dept.description?.trim() && (
+                                    <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                                      {dept.description.trim()}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className={cn("py-2.5", canManage ? "px-3" : "pl-3 pr-5")}>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      navigateToPage("impressoras", {
+                                        query: { departamento: dept.id },
+                                      })
+                                    }
+                                    aria-label={`Ver impressoras do departamento ${dept.name}`}
+                                    className="t-press inline-flex items-center whitespace-nowrap text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] px-1.5 py-1 rounded-md tabular-nums cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                                  >
+                                    {printersLoaded ? `${printerCount} impressora(s) →` : "—"}
+                                  </button>
+                                </td>
+                                {canManage && (
+                                  <td className="py-2.5 pl-3 pr-5">
+                                    <div className="flex items-center justify-end gap-1">
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon-sm"
+                                        aria-label={`Editar departamento ${dept.name}`}
+                                        title="Editar"
+                                        onClick={() => openEditModal(dept)}
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon-sm"
+                                        aria-label={`Excluir departamento ${dept.name}`}
+                                        title="Excluir"
+                                        className="hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+                                        onClick={() => openDeleteModal(dept)}
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                      </Button>
+                                    </div>
+                                  </td>
+                                )}
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
                 )}
               </CardContent>
             </Card>
