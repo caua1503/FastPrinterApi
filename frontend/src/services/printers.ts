@@ -4,6 +4,7 @@ import type {
   PrinterCreatePayload,
   PrinterListResponse,
   PrinterMutationResponse,
+  PrinterSuggestionsResponse,
   PrinterUpdatePayload,
 } from "../types";
 
@@ -11,6 +12,9 @@ export interface PrinterListFilters {
   department_id?: number;
   status_id?: number;
   supply_id?: number;
+  brand?: string;
+  model?: string;
+  search?: string;
 }
 
 // shortcut: loads up to 100 items (FilterBase max), add server pagination if lists exceed 100.
@@ -28,12 +32,33 @@ export async function listPrinters(
   if (filters?.supply_id !== undefined) {
     params.set("supply_id", String(filters.supply_id));
   }
+  const brand = filters?.brand?.trim();
+  if (brand) {
+    params.set("brand", brand);
+  }
+  const model = filters?.model?.trim();
+  if (model) {
+    params.set("model", model);
+  }
+  const search = filters?.search?.trim();
+  if (search) {
+    params.set("search", search);
+  }
 
   const data = await apiRequest<PrinterListResponse>(`/api/v1/printer/?${params.toString()}`, {
     method: "GET",
     signal,
   });
   return data.printers;
+}
+
+export function getPrinterSuggestions(
+  signal?: AbortSignal
+): Promise<PrinterSuggestionsResponse> {
+  return apiRequest<PrinterSuggestionsResponse>("/api/v1/printer/suggestions", {
+    method: "GET",
+    signal,
+  });
 }
 
 function normalizeOptionalText(value: string | null | undefined): string | null {

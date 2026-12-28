@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Network, Pencil, Plus, RefreshCw, Search, Share2, Trash2, Usb, X } from "lucide-react";
+import { ArrowRightLeft, Pencil, Plus, RefreshCw, Search, Share2, Trash2, Usb, X } from "lucide-react";
 import { isPreviewMode } from "../config/env";
 import { useAuth } from "../context/AuthContext";
 import { useRouter } from "../context/RouterContext";
@@ -10,11 +10,18 @@ import {
   initialStatuses,
   initialSupplies,
 } from "../data/mockData";
+import { normalizeSearchText } from "../lib/autocomplete";
 import { cn } from "../lib/utils";
 import { ApiError } from "../services/api";
 import { listDepartments } from "../services/departments";
 import { listPrinterMaintenanceInfo } from "../services/maintenance";
-import { createPrinter, deletePrinter, listPrinters, updatePrinter } from "../services/printers";
+import {
+  createPrinter,
+  deletePrinter,
+  getPrinterSuggestions,
+  listPrinters,
+  updatePrinter,
+} from "../services/printers";
 import { listStatuses } from "../services/status";
 import { listSupplies } from "../services/supplies";
 import type {
@@ -24,9 +31,11 @@ import type {
   PrinterCreatePayload,
   PrinterMaintenanceInfoItem,
   PrinterMutationResponse,
+  PrinterSuggestionsResponse,
   StatusItem,
   Supply,
 } from "../types";
+import { AutocompleteInput, type AutocompleteOption } from "../components/ui/AutocompleteInput";
 import { CopyableIp, CopyableText } from "../components/ui/CopyableText";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Badge, type StatusTone } from "../components/ui/StatusBadge";
@@ -59,16 +68,139 @@ const STATUS_TONES: Record<string, StatusTone> = {
 const TEXTAREA_CLASSES =
   "w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors outline-none resize-y focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50";
 
-function normalizeFilterText(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim()
-    .toLowerCase();
+const EMPTY_SUGGESTIONS: PrinterSuggestionsResponse = {
+  brands: [],
+  models: [],
+  names: [],
+};
+
+function deriveSuggestionsFromPrinters(list: PrinterApi[]): PrinterSuggestionsResponse {
+  const brandCounts = new Map<string, number>();
+  const modelCounts = new Map<string, { value: string; brand: string; count: number }>();
+
+  for (const printer of list) {
+    const brand = printer.brand.trim();
+    const model = printer.model.trim();
+    if (brand) {
+      brandCounts.set(brand, (brandCounts.get(brand) ?? 0) + 1);
+    }
+    if (brand && model) {
+      const key = `${brand}\u0000${model}`;
+      const existing = modelCounts.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        modelCounts.set(key, { value: model, brand, count: 1 });
+      }
+    }
+  }
+
+  const brands = Array.from(brandCounts.entries())
+    .map(([value, count]) => ({ value, count }))
+    .sort((a, b) => b.count - a.count || a.value.toLowerCase().localeCompare(b.value.toLowerCase()));
+
+  const models = Array.from(modelCounts.values()).sort(
+    (a, b) =>
+      b.count - a.count ||
+      a.value.toLowerCase().localeCompare(b.value.toLowerCase()) ||
+      a.brand.toLowerCase().localeCompare(b.brand.toLowerCase())
+  );
+
+  const names = [...list]
+    .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.id - b.id)
+    .map((printer) => ({
+      value: printer.name,
+      brand: printer.brand,
+      model: printer.model,
+    }));
+
+  return { brands, models, names };
+}
+
+type SuggestionMutation =
+  | { type: "create"; next: PrinterApi }
+  | { type: "update"; prev: PrinterApi; next: PrinterApi }
+  | { type: "delete"; prev: PrinterApi };
+
+function applyOptimisticSuggestionMutation(
+  current: PrinterSuggestionsResponse,
+  mutation: SuggestionMutation
+): PrinterSuggestionsResponse {
+  const brandCounts = new Map<string, number>();
+  for (const item of current.brands) {
+    brandCounts.set(item.value, item.count);
+  }
+
+  const modelCounts = new Map<string, { value: string; brand: string; count: number }>();
+  for (const item of current.models) {
+    modelCounts.set(`${item.brand}\u0000${item.value}`, { ...item });
+  }
+
+  const names = [...current.names];
+
+  const adjust = (printer: PrinterApi, delta: 1 | -1) => {
+    const brand = printer.brand.trim();
+    const model = printer.model.trim();
+    if (brand) {
+      const nextCount = (brandCounts.get(brand) ?? 0) + delta;
+      if (nextCount > 0) {
+        brandCounts.set(brand, nextCount);
+      } else {
+        brandCounts.delete(brand);
+      }
+    }
+    if (brand && model) {
+      const key = `${brand}\u0000${model}`;
+      const existing = modelCounts.get(key);
+      const nextCount = (existing?.count ?? 0) + delta;
+      if (nextCount > 0) {
+        modelCounts.set(key, { value: model, brand, count: nextCount });
+      } else {
+        modelCounts.delete(key);
+      }
+    }
+  };
+
+  if (mutation.type === "update" || mutation.type === "delete") {
+    adjust(mutation.prev, -1);
+    const idx = names.findIndex(
+      (item) =>
+        item.value === mutation.prev.name &&
+        item.brand === mutation.prev.brand &&
+        item.model === mutation.prev.model
+    );
+    if (idx !== -1) {
+      names.splice(idx, 1);
+    }
+  }
+
+  if (mutation.type === "create" || mutation.type === "update") {
+    adjust(mutation.next, 1);
+    names.push({
+      value: mutation.next.name,
+      brand: mutation.next.brand,
+      model: mutation.next.model,
+    });
+  }
+
+  const brands = Array.from(brandCounts.entries())
+    .map(([value, count]) => ({ value, count }))
+    .sort((a, b) => b.count - a.count || a.value.toLowerCase().localeCompare(b.value.toLowerCase()));
+
+  const models = Array.from(modelCounts.values()).sort(
+    (a, b) =>
+      b.count - a.count ||
+      a.value.toLowerCase().localeCompare(b.value.toLowerCase()) ||
+      a.brand.toLowerCase().localeCompare(b.brand.toLowerCase())
+  );
+
+  names.sort((a, b) => a.value.toLowerCase().localeCompare(b.value.toLowerCase()));
+
+  return { brands, models, names };
 }
 
 function getStatusTone(statusName: string): StatusTone {
-  return STATUS_TONES[normalizeFilterText(statusName)] ?? "neutral";
+  return STATUS_TONES[normalizeSearchText(statusName)] ?? "neutral";
 }
 
 function formatDate(value: string): string {
@@ -133,12 +265,17 @@ function PrintersSkeleton() {
 const CONNECTION_MODE_OPTIONS: {
   value: PrinterConnectionType;
   label: string;
-  icon: typeof Network;
 }[] = [
-  { value: "network", label: "Rede (IP)", icon: Network },
-  { value: "shared", label: "Compartilhada", icon: Share2 },
-  { value: "local", label: "Local (USB)", icon: Usb },
+  { value: "network", label: "Rede (IP)" },
+  { value: "shared", label: "Compartilhada" },
+  { value: "local", label: "Local (USB)" },
 ];
+
+const CONNECTION_MODE_LABELS: Record<PrinterConnectionType, string> = {
+  network: "Rede (IP)",
+  shared: "Compartilhada",
+  local: "Local (USB)",
+};
 
 function PrinterConnectionCell({ printer }: { printer: PrinterApi }) {
   const mode = printer.connection_type ?? "network";
@@ -239,6 +376,7 @@ interface PrinterFormModalProps {
   departments: Department[];
   supplies: Supply[];
   statuses: StatusItem[];
+  suggestions: PrinterSuggestionsResponse;
   submitting: boolean;
   error: string | null;
   onClose: () => void;
@@ -250,6 +388,7 @@ function PrinterFormModal({
   departments,
   supplies,
   statuses,
+  suggestions,
   submitting,
   error,
   onClose,
@@ -313,7 +452,7 @@ function PrinterFormModal({
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !submitting) {
+      if (event.key === "Escape" && !event.defaultPrevented && !submitting) {
         onClose();
       }
     };
@@ -321,10 +460,45 @@ function PrinterFormModal({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose, submitting]);
 
+  const brandOptions = useMemo<AutocompleteOption[]>(
+    () =>
+      suggestions.brands.map((item) => ({
+        value: item.value,
+        count: item.count,
+      })),
+    [suggestions.brands]
+  );
+
+  const modelOptions = useMemo<AutocompleteOption[]>(() => {
+    const normalizedBrand = normalizeSearchText(brand);
+    return suggestions.models.map((item) => ({
+      value: item.value,
+      sublabel: item.brand,
+      count: item.count,
+      priority:
+        normalizedBrand.length > 0 && normalizeSearchText(item.brand) === normalizedBrand
+          ? 1
+          : 0,
+      meta: { brand: item.brand },
+    }));
+  }, [suggestions.models, brand]);
+
   const missingDependencies =
     departmentOptions.length === 0 || supplyOptions.length === 0 || statusOptions.length === 0;
   const activeError = validationError ?? error;
   const isEditing = printer !== null;
+  const originalConnectionType: PrinterConnectionType = printer?.connection_type ?? "network";
+  const originalIp = printer?.ip?.trim() || null;
+  const connectionModeChanged = isEditing && connectionType !== originalConnectionType;
+
+  const connectionChangeImpact =
+    connectionType === "local"
+      ? originalIp
+        ? `Ao salvar, o IP atual (${originalIp}) será removido.`
+        : "Ao salvar, a impressora passará a operar como local (USB) sem IP."
+      : connectionType === "shared"
+        ? "Ao salvar, informe ao menos o nome da máquina ou o IP do computador (IP deixa de ser exclusivo)."
+        : "Ao salvar, o IP passa a ser obrigatório e único na rede.";
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -475,17 +649,19 @@ function PrinterFormModal({
                 >
                   Marca
                 </label>
-                <Input
+                <AutocompleteInput
                   id="printer-brand"
-                  type="text"
-                  required
-                  disabled={submitting}
-                  placeholder="Ex.: HP"
+                  options={brandOptions}
                   value={brand}
-                  onChange={(event) => {
-                    setBrand(event.target.value);
+                  onChange={(nextValue) => {
+                    setBrand(nextValue);
                     if (validationError) setValidationError(null);
                   }}
+                  required
+                  disabled={submitting}
+                  allowCreateHint
+                  showCount
+                  placeholder="Ex.: HP"
                 />
               </div>
 
@@ -496,160 +672,62 @@ function PrinterFormModal({
                 >
                   Modelo
                 </label>
-                <Input
+                <AutocompleteInput
                   id="printer-model"
-                  type="text"
-                  required
-                  disabled={submitting}
-                  placeholder="Ex.: LaserJet M404dn"
+                  options={modelOptions}
                   value={model}
-                  onChange={(event) => {
-                    setModel(event.target.value);
+                  onChange={(nextValue) => {
+                    setModel(nextValue);
                     if (validationError) setValidationError(null);
                   }}
+                  onSelect={(option) => {
+                    if (!brand.trim() && option.meta?.brand) {
+                      setBrand(option.meta.brand);
+                    }
+                    if (validationError) setValidationError(null);
+                  }}
+                  required
+                  disabled={submitting}
+                  allowCreateHint
+                  showCount
+                  placeholder="Ex.: LaserJet M404dn"
                 />
               </div>
 
-              <div className="space-y-1.5 sm:col-span-2">
-                <span
-                  id="printer-connection-mode-label"
-                  className="block text-xs font-medium text-[var(--text-secondary)]"
-                >
-                  Modo de conexão
-                </span>
-                <div
-                  role="radiogroup"
-                  aria-labelledby="printer-connection-mode-label"
-                  className="grid grid-cols-1 sm:grid-cols-3 gap-1 p-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)]"
-                >
-                  {CONNECTION_MODE_OPTIONS.map((option) => {
-                    const active = connectionType === option.value;
-                    const Icon = option.icon;
-                    return (
-                      <button
-                        key={option.value}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        disabled={submitting}
-                        onClick={() => {
-                          setConnectionType(option.value);
-                          if (validationError) setValidationError(null);
-                        }}
-                        className={cn(
-                          "t-press inline-flex items-center justify-center gap-1.5 h-8 px-2 rounded-md text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:opacity-50 disabled:pointer-events-none",
-                          active
-                            ? "bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border)]"
-                            : "text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent"
-                        )}
-                      >
-                        <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span className="truncate">{option.label}</span>
-                      </button>
-                    );
-                  })}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="printer-connection-mode"
+                    className="block text-xs font-medium text-[var(--text-secondary)]"
+                  >
+                    Modo de conexão
+                  </label>
+                  {connectionModeChanged && (
+                    <Badge tone="warn" className="t-text-swap py-0 text-[10px] font-medium">
+                      Alterado
+                    </Badge>
+                  )}
                 </div>
+                <NativeSelect
+                  id="printer-connection-mode"
+                  disabled={submitting}
+                  value={connectionType}
+                  onChange={(event) => {
+                    setConnectionType(event.target.value as PrinterConnectionType);
+                    if (validationError) setValidationError(null);
+                  }}
+                  className={cn(
+                    connectionModeChanged &&
+                      "border-[var(--status-warn)] focus-visible:border-[var(--status-warn)] focus-visible:ring-[var(--status-warn)]/20"
+                  )}
+                >
+                  {CONNECTION_MODE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </NativeSelect>
               </div>
-
-              {connectionType === "network" && (
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="printer-ip"
-                    className="block text-xs font-medium text-[var(--text-secondary)]"
-                  >
-                    IP
-                  </label>
-                  <Input
-                    id="printer-ip"
-                    type="text"
-                    required
-                    disabled={submitting}
-                    placeholder="Ex.: 192.168.0.50"
-                    value={ip}
-                    onChange={(event) => {
-                      setIp(event.target.value);
-                      if (validationError) setValidationError(null);
-                    }}
-                    className="font-mono tabular-nums"
-                  />
-                </div>
-              )}
-
-              {connectionType === "shared" && (
-                <>
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="printer-host-name"
-                      className="block text-xs font-medium text-[var(--text-secondary)]"
-                    >
-                      Nome da máquina
-                    </label>
-                    <Input
-                      id="printer-host-name"
-                      type="text"
-                      disabled={submitting}
-                      aria-describedby="printer-shared-hint"
-                      placeholder="Ex.: PC-FINANCEIRO"
-                      value={hostName}
-                      onChange={(event) => {
-                        setHostName(event.target.value);
-                        if (validationError) setValidationError(null);
-                      }}
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="printer-ip"
-                      className="block text-xs font-medium text-[var(--text-secondary)]"
-                    >
-                      IP do computador (opcional se DHCP)
-                    </label>
-                    <Input
-                      id="printer-ip"
-                      type="text"
-                      disabled={submitting}
-                      aria-describedby="printer-shared-hint"
-                      placeholder="Ex.: 192.168.0.42"
-                      value={ip}
-                      onChange={(event) => {
-                        setIp(event.target.value);
-                        if (validationError) setValidationError(null);
-                      }}
-                      className="font-mono tabular-nums"
-                    />
-                  </div>
-
-                  <p
-                    id="printer-shared-hint"
-                    className="text-[11px] text-[var(--text-muted)] sm:col-span-2 -mt-1.5"
-                  >
-                    Preencha pelo menos o nome da máquina ou o IP do computador.
-                  </p>
-                </>
-              )}
-
-              {connectionType === "local" && (
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="printer-host-name"
-                    className="block text-xs font-medium text-[var(--text-secondary)]"
-                  >
-                    Estação / PC (opcional)
-                  </label>
-                  <Input
-                    id="printer-host-name"
-                    type="text"
-                    disabled={submitting}
-                    placeholder="Ex.: PC-RECEPCAO-01"
-                    value={hostName}
-                    onChange={(event) => {
-                      setHostName(event.target.value);
-                      if (validationError) setValidationError(null);
-                    }}
-                  />
-                </div>
-              )}
 
               <div className="space-y-1.5">
                 <label
@@ -678,6 +756,130 @@ function PrinterFormModal({
                     ))
                   )}
                 </NativeSelect>
+              </div>
+
+              {connectionModeChanged && (
+                <div
+                  key={`${originalConnectionType}-${connectionType}`}
+                  role="status"
+                  className="t-panel-reveal sm:col-span-2 flex items-start gap-2 rounded-lg border border-[var(--status-warn)]/30 bg-[var(--status-warn-bg)] px-3 py-2 text-xs text-[var(--status-warn)]"
+                >
+                  <ArrowRightLeft className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="font-medium leading-snug">
+                      Alterando conexão: {CONNECTION_MODE_LABELS[originalConnectionType]} →{" "}
+                      {CONNECTION_MODE_LABELS[connectionType]}
+                    </p>
+                    <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
+                      {connectionChangeImpact}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <div key={connectionType} className="t-panel-reveal sm:col-span-2">
+                {connectionType === "network" && (
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="printer-ip"
+                      className="block text-xs font-medium text-[var(--text-secondary)]"
+                    >
+                      IP
+                    </label>
+                    <Input
+                      id="printer-ip"
+                      type="text"
+                      required
+                      disabled={submitting}
+                      placeholder="Ex.: 192.168.0.50"
+                      value={ip}
+                      onChange={(event) => {
+                        setIp(event.target.value);
+                        if (validationError) setValidationError(null);
+                      }}
+                      className="font-mono tabular-nums"
+                    />
+                  </div>
+                )}
+
+                {connectionType === "shared" && (
+                  <div className="space-y-1.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="printer-host-name"
+                          className="block text-xs font-medium text-[var(--text-secondary)]"
+                        >
+                          Nome da máquina
+                        </label>
+                        <Input
+                          id="printer-host-name"
+                          type="text"
+                          disabled={submitting}
+                          aria-describedby="printer-shared-hint"
+                          placeholder="Ex.: PC-FINANCEIRO"
+                          value={hostName}
+                          onChange={(event) => {
+                            setHostName(event.target.value);
+                            if (validationError) setValidationError(null);
+                          }}
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="printer-ip"
+                          className="block text-xs font-medium text-[var(--text-secondary)]"
+                        >
+                          IP do computador (opcional se DHCP)
+                        </label>
+                        <Input
+                          id="printer-ip"
+                          type="text"
+                          disabled={submitting}
+                          aria-describedby="printer-shared-hint"
+                          placeholder="Ex.: 192.168.0.42"
+                          value={ip}
+                          onChange={(event) => {
+                            setIp(event.target.value);
+                            if (validationError) setValidationError(null);
+                          }}
+                          className="font-mono tabular-nums"
+                        />
+                      </div>
+                    </div>
+
+                    <p id="printer-shared-hint" className="text-[11px] text-[var(--text-muted)]">
+                      Basta preencher ao menos um dos dois campos acima.
+                    </p>
+                  </div>
+                )}
+
+                {connectionType === "local" && (
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="printer-host-name"
+                      className="block text-xs font-medium text-[var(--text-secondary)]"
+                    >
+                      Estação / PC (opcional)
+                    </label>
+                    <Input
+                      id="printer-host-name"
+                      type="text"
+                      disabled={submitting}
+                      aria-describedby="printer-local-hint"
+                      placeholder="Ex.: PC-RECEPCAO-01"
+                      value={hostName}
+                      onChange={(event) => {
+                        setHostName(event.target.value);
+                        if (validationError) setValidationError(null);
+                      }}
+                    />
+                    <p id="printer-local-hint" className="text-[11px] text-[var(--text-muted)]">
+                      O campo de IP não se aplica a impressoras locais (USB).
+                    </p>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -890,6 +1092,8 @@ export function ImpressorasPage() {
   const [maintenanceInfo, setMaintenanceInfo] = useState<PrinterMaintenanceInfoItem[]>(() =>
     isPreviewMode ? initialMaintenanceInfo : []
   );
+  const [remoteSuggestions, setRemoteSuggestions] =
+    useState<PrinterSuggestionsResponse>(EMPTY_SUGGESTIONS);
 
   const [loading, setLoading] = useState(!isPreviewMode);
   const [hasLoaded, setHasLoaded] = useState(isPreviewMode);
@@ -898,6 +1102,8 @@ export function ImpressorasPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const [searchTerm, setSearchTerm] = useState("");
+  const [brandFilter, setBrandFilter] = useState("");
+  const [modelFilter, setModelFilter] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [supplyFilter, setSupplyFilter] = useState("");
@@ -915,12 +1121,28 @@ export function ImpressorasPage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
+  const suggestionsAbortRef = useRef<AbortController | null>(null);
   const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const revalidateSuggestions = useCallback(() => {
+    if (isPreviewMode) return;
+    suggestionsAbortRef.current?.abort();
+    const controller = new AbortController();
+    suggestionsAbortRef.current = controller;
+    void getPrinterSuggestions(controller.signal)
+      .then((fresh) => {
+        if (!controller.signal.aborted) {
+          setRemoteSuggestions(fresh);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const loadData = useCallback(async (isInitial: boolean) => {
     if (isPreviewMode) return;
 
     abortRef.current?.abort();
+    suggestionsAbortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
 
@@ -939,6 +1161,7 @@ export function ImpressorasPage() {
         loadedSupplies,
         loadedStatuses,
         loadedMaintenance,
+        loadedSuggestions,
       ] = await Promise.all([
         listPrinters(undefined, controller.signal),
         listDepartments(controller.signal),
@@ -951,6 +1174,12 @@ export function ImpressorasPage() {
           maintenanceLoadFailed = true;
           return [];
         }),
+        getPrinterSuggestions(controller.signal).catch((err: unknown) => {
+          if (err instanceof DOMException && err.name === "AbortError") {
+            throw err;
+          }
+          return null;
+        }),
       ]);
 
       if (!controller.signal.aborted) {
@@ -959,6 +1188,9 @@ export function ImpressorasPage() {
         setSupplies(loadedSupplies);
         setStatuses(loadedStatuses);
         setMaintenanceInfo(loadedMaintenance);
+        setRemoteSuggestions(
+          loadedSuggestions ?? deriveSuggestionsFromPrinters(loadedPrinters)
+        );
         if (maintenanceLoadFailed) {
           setNotice("Não foi possível carregar as previsões de manutenção no momento.");
         }
@@ -986,6 +1218,7 @@ export function ImpressorasPage() {
     }
     return () => {
       abortRef.current?.abort();
+      suggestionsAbortRef.current?.abort();
       if (previewTimerRef.current) {
         clearTimeout(previewTimerRef.current);
       }
@@ -1041,11 +1274,11 @@ export function ImpressorasPage() {
     setAttentionFilter(atencaoParam);
 
     if (statusParam) {
-      const normalizedStatus = normalizeFilterText(statusParam);
+      const normalizedStatus = normalizeSearchText(statusParam);
       const matchedStatus = statuses.find(
         (st) =>
           String(st.id) === statusParam ||
-          normalizeFilterText(st.status) === normalizedStatus
+          normalizeSearchText(st.status) === normalizedStatus
       );
       if (matchedStatus) {
         setStatusFilter(String(matchedStatus.id));
@@ -1057,11 +1290,11 @@ export function ImpressorasPage() {
     }
 
     if (departmentParam) {
-      const normalizedDept = normalizeFilterText(departmentParam);
+      const normalizedDept = normalizeSearchText(departmentParam);
       const matchedDept = departments.find(
         (dept) =>
           String(dept.id) === departmentParam ||
-          normalizeFilterText(dept.name) === normalizedDept
+          normalizeSearchText(dept.name) === normalizedDept
       );
       if (matchedDept) {
         setDepartmentFilter(String(matchedDept.id));
@@ -1073,6 +1306,68 @@ export function ImpressorasPage() {
     }
   }, [searchParams, statuses, departments]);
 
+  const previewSuggestions = useMemo(
+    () => (isPreviewMode ? deriveSuggestionsFromPrinters(printers) : EMPTY_SUGGESTIONS),
+    [printers]
+  );
+
+  const suggestions = isPreviewMode ? previewSuggestions : remoteSuggestions;
+
+  const filterBrandOptions = useMemo<AutocompleteOption[]>(
+    () =>
+      suggestions.brands.map((item) => ({
+        value: item.value,
+        count: item.count,
+      })),
+    [suggestions.brands]
+  );
+
+  const filterModelOptions = useMemo<AutocompleteOption[]>(() => {
+    const normalizedBrand = normalizeSearchText(brandFilter);
+    const matchingBrandModels = normalizedBrand
+      ? suggestions.models.filter((item) => normalizeSearchText(item.brand) === normalizedBrand)
+      : suggestions.models;
+    const hasBrandMatch = Boolean(normalizedBrand && matchingBrandModels.length > 0);
+    const source = hasBrandMatch ? matchingBrandModels : suggestions.models;
+    return source.map((item) => ({
+      value: item.value,
+      sublabel: hasBrandMatch ? undefined : item.brand,
+      count: item.count,
+      priority:
+        normalizedBrand && normalizeSearchText(item.brand) === normalizedBrand ? 1 : 0,
+      meta: { brand: item.brand },
+    }));
+  }, [suggestions.models, brandFilter]);
+
+  const globalSearchOptions = useMemo<AutocompleteOption[]>(() => {
+    const nameOptions: AutocompleteOption[] = suggestions.names.map((item) => ({
+      value: item.value,
+      label: item.value,
+      sublabel: `${item.brand} · ${item.model}`,
+      badge: "Impressora",
+      keywords: `${item.brand} ${item.model}`,
+      meta: { kind: "name" },
+    }));
+    const brandOptions: AutocompleteOption[] = suggestions.brands.map((item) => ({
+      value: item.value,
+      label: item.value,
+      sublabel: `${item.count} ${item.count === 1 ? "impressora" : "impressoras"}`,
+      badge: "Marca",
+      count: item.count,
+      meta: { kind: "brand" },
+    }));
+    const modelOptions: AutocompleteOption[] = suggestions.models.map((item) => ({
+      value: item.value,
+      label: item.value,
+      sublabel: `${item.brand} · ${item.count} ${item.count === 1 ? "impressora" : "impressoras"}`,
+      badge: "Modelo",
+      count: item.count,
+      keywords: item.brand,
+      meta: { kind: "model", brand: item.brand },
+    }));
+    return [...nameOptions, ...brandOptions, ...modelOptions];
+  }, [suggestions]);
+
   const maintenanceByPrinterId = useMemo(() => {
     const map = new Map<number, PrinterMaintenanceInfoItem>();
     for (const item of maintenanceInfo) {
@@ -1082,7 +1377,9 @@ export function ImpressorasPage() {
   }, [maintenanceInfo]);
 
   const filteredPrinters = useMemo(() => {
-    const term = searchTerm.trim().toLowerCase();
+    const term = normalizeSearchText(searchTerm);
+    const normalizedBrand = normalizeSearchText(brandFilter);
+    const normalizedModel = normalizeSearchText(modelFilter);
     const deptId = departmentFilter ? Number(departmentFilter) : null;
     const statusId = statusFilter ? Number(statusFilter) : null;
     const supplyId = supplyFilter ? Number(supplyFilter) : null;
@@ -1094,7 +1391,7 @@ export function ImpressorasPage() {
         if (printer.department_id.id !== deptId) return false;
       } else if (
         deptParam &&
-        normalizeFilterText(printer.department_id.name) !== normalizeFilterText(deptParam)
+        normalizeSearchText(printer.department_id.name) !== normalizeSearchText(deptParam)
       ) {
         return false;
       }
@@ -1103,7 +1400,7 @@ export function ImpressorasPage() {
         if (printer.status_id.id !== statusId) return false;
       } else if (
         statusParam &&
-        normalizeFilterText(printer.status_id.name) !== normalizeFilterText(statusParam)
+        normalizeSearchText(printer.status_id.name) !== normalizeSearchText(statusParam)
       ) {
         return false;
       }
@@ -1114,21 +1411,32 @@ export function ImpressorasPage() {
       }
 
       if (supplyId !== null && printer.supply_id.id !== supplyId) return false;
+
+      if (normalizedBrand && !normalizeSearchText(printer.brand).includes(normalizedBrand)) {
+        return false;
+      }
+
+      if (normalizedModel && !normalizeSearchText(printer.model).includes(normalizedModel)) {
+        return false;
+      }
+
       if (!term) return true;
 
       return (
-        printer.name.toLowerCase().includes(term) ||
-        printer.brand.toLowerCase().includes(term) ||
-        printer.model.toLowerCase().includes(term) ||
-        (printer.ip ?? "").toLowerCase().includes(term) ||
-        (printer.host_name ?? "").toLowerCase().includes(term) ||
-        printer.department_id.name.toLowerCase().includes(term) ||
-        printer.supply_id.name.toLowerCase().includes(term)
+        normalizeSearchText(printer.name).includes(term) ||
+        normalizeSearchText(printer.brand).includes(term) ||
+        normalizeSearchText(printer.model).includes(term) ||
+        normalizeSearchText(printer.ip ?? "").includes(term) ||
+        normalizeSearchText(printer.host_name ?? "").includes(term) ||
+        normalizeSearchText(printer.department_id.name).includes(term) ||
+        normalizeSearchText(printer.supply_id.name).includes(term)
       );
     });
   }, [
     printers,
     searchTerm,
+    brandFilter,
+    modelFilter,
     departmentFilter,
     statusFilter,
     supplyFilter,
@@ -1273,10 +1581,25 @@ export function ImpressorasPage() {
         setPrinters((prev) =>
           prev.map((item) => (item.id === editingPrinter.id ? mapped : item))
         );
+        setRemoteSuggestions((prev) =>
+          applyOptimisticSuggestionMutation(prev, {
+            type: "update",
+            prev: editingPrinter,
+            next: mapped,
+          })
+        );
+        revalidateSuggestions();
       } else {
         const created = await createPrinter(payload);
         const mapped = buildPrinterApiRecord(created, payload);
         setPrinters((prev) => [...prev, mapped]);
+        setRemoteSuggestions((prev) =>
+          applyOptimisticSuggestionMutation(prev, {
+            type: "create",
+            next: mapped,
+          })
+        );
+        revalidateSuggestions();
       }
       setFormOpen(false);
       setEditingPrinter(null);
@@ -1325,6 +1648,13 @@ export function ImpressorasPage() {
     try {
       await deletePrinter(deletingPrinter.id);
       setPrinters((prev) => prev.filter((item) => item.id !== deletingPrinter.id));
+      setRemoteSuggestions((prev) =>
+        applyOptimisticSuggestionMutation(prev, {
+          type: "delete",
+          prev: deletingPrinter,
+        })
+      );
+      revalidateSuggestions();
       setDeletingPrinter(null);
     } catch (err) {
       if (err instanceof ApiError) {
@@ -1349,11 +1679,19 @@ export function ImpressorasPage() {
 
   const isInitialLoading = !isPreviewMode && loading && !hasLoaded;
   const hasActiveFilters = Boolean(
-    searchTerm.trim() || departmentFilter || statusFilter || supplyFilter || attentionFilter
+    searchTerm.trim() ||
+      brandFilter.trim() ||
+      modelFilter.trim() ||
+      departmentFilter ||
+      statusFilter ||
+      supplyFilter ||
+      attentionFilter
   );
 
   const clearAllFilters = useCallback(() => {
     setSearchTerm("");
+    setBrandFilter("");
+    setModelFilter("");
     setDepartmentFilter("");
     setStatusFilter("");
     setSupplyFilter("");
@@ -1376,23 +1714,57 @@ export function ImpressorasPage() {
             >
               Buscar
             </label>
-            <div className="relative">
-              <Search
-                className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none"
-                aria-hidden="true"
-              />
-              <Input
-                id="printer-search"
-                value={searchTerm}
-                onChange={(event) => setSearchTerm(event.target.value)}
-                placeholder="Nome, marca, modelo, IP ou PC..."
-                aria-label="Buscar impressora"
-                className="pl-9"
-              />
-            </div>
+            <AutocompleteInput
+              id="printer-search"
+              options={globalSearchOptions}
+              value={searchTerm}
+              onChange={setSearchTerm}
+              placeholder="Nome, marca, modelo, IP ou PC..."
+              clearable
+              maxVisible={8}
+              leadingIcon={<Search className="w-4 h-4" aria-hidden="true" />}
+            />
           </div>
 
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto">
+            <div className="space-y-1 min-w-0 sm:w-36">
+              <label
+                htmlFor="filter-brand"
+                className="block text-[11px] font-medium text-[var(--text-muted)]"
+              >
+                Marca
+              </label>
+              <AutocompleteInput
+                id="filter-brand"
+                options={filterBrandOptions}
+                value={brandFilter}
+                onChange={setBrandFilter}
+                placeholder="Todas"
+                clearable
+                showCount
+                maxVisible={8}
+              />
+            </div>
+
+            <div className="space-y-1 min-w-0 sm:w-40">
+              <label
+                htmlFor="filter-model"
+                className="block text-[11px] font-medium text-[var(--text-muted)]"
+              >
+                Modelo
+              </label>
+              <AutocompleteInput
+                id="filter-model"
+                options={filterModelOptions}
+                value={modelFilter}
+                onChange={setModelFilter}
+                placeholder="Todos"
+                clearable
+                showCount
+                maxVisible={8}
+              />
+            </div>
+
             <div className="space-y-1 min-w-0 sm:min-w-[145px]">
               <label
                 htmlFor="filter-department"
@@ -1777,6 +2149,7 @@ export function ImpressorasPage() {
           departments={departments}
           supplies={supplies}
           statuses={statuses}
+          suggestions={suggestions}
           submitting={submitting}
           error={formError}
           onClose={closeFormModal}

@@ -183,6 +183,29 @@ export interface PrinterListResponse {
   printers: PrinterApi[];
 }
 
+export interface PrinterBrandSuggestion {
+  value: string;
+  count: number;
+}
+
+export interface PrinterModelSuggestion {
+  value: string;
+  brand: string;
+  count: number;
+}
+
+export interface PrinterNameSuggestion {
+  value: string;
+  brand: string;
+  model: string;
+}
+
+export interface PrinterSuggestionsResponse {
+  brands: PrinterBrandSuggestion[];
+  models: PrinterModelSuggestion[];
+  names: PrinterNameSuggestion[];
+}
+
 export interface PrinterCreatePayload {
   name: string;
   brand: string;
