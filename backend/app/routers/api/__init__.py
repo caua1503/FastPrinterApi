@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from .auth_api import auth_router
+from .dashboard_api import dashboard_router
 from .department_api import department_router
 from .history_api import history_router
 from .maintenance_api import maintenance_router
@@ -25,6 +26,8 @@ api_router.include_router(supply_router, prefix="/supply", tags=["api - supply"]
 api_router.include_router(status_router, prefix="/status", tags=["api - status"])
 
 api_router.include_router(department_router, prefix="/department", tags=["api - department"])
+
+api_router.include_router(dashboard_router, prefix="/core", tags=["api - core"])
 
 api_router.include_router(maintenance_router, prefix="/core", tags=["api - core"])
 

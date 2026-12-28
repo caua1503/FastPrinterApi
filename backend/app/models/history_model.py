@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Optional
 
-from sqlalchemy import ForeignKey, func
+from sqlalchemy import ForeignKey, Index, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base_model import table_registry
@@ -49,6 +49,7 @@ class MaintenanceInfoHistory:
 @table_registry.mapped_as_dataclass
 class RefillHistory:
     __tablename__ = "refill_history"
+    __table_args__ = (Index("ix_refill_history_date_id", "date", "id"),)
     id: Mapped[int] = mapped_column(init=False, primary_key=True, autoincrement=True)
     printer_id: Mapped[int] = mapped_column(ForeignKey("printer.id"))
     date: Mapped[date]
@@ -60,6 +61,7 @@ class RefillHistory:
 @table_registry.mapped_as_dataclass
 class AlertHistory:
     __tablename__ = "alert_history"
+    __table_args__ = (Index("ix_alert_history_date_id", "date", "id"),)
     id: Mapped[int] = mapped_column(init=False, primary_key=True, autoincrement=True)
     printer_id: Mapped[int] = mapped_column(ForeignKey("printer.id"))
     date: Mapped[date]
