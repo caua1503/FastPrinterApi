@@ -16,8 +16,25 @@ def create_env(variables: dict, env_file_path: str = ".env"):
     print(f"Environment file created at {env_file_path}")
 
 
-def main():
-    variables_default = {
+def build_default_variables(prod: bool, admin_password: str | None) -> dict[str, str]:
+    if prod:
+        return {
+            "APP_PORT": "8088",
+            "POSTGRES_USER": "fastprinter",
+            "POSTGRES_PASSWORD": generate_random_code(32),
+            "POSTGRES_DB": "fastprinter",
+            "SECRET_KEY": generate_random_code(64),
+            "JWT_ALGORITHM": "HS256",
+            "ACCESS_TOKEN_EXPIRE_MINUTES": "30",
+            "REFRESH_TOKEN_EXPIRE_DAYS": "7",
+            "ADMIN_INITIAL_PASSWORD": admin_password if admin_password is not None else generate_random_code(24),
+            "PRINTER_MAINTENANCE_BATCH_SIZE": "100",
+            "TIMEZONE": "America/Sao_Paulo",
+            "CORS_ORIGINS": "http://localhost:8088",
+        }
+    if admin_password is not None:
+        print("Warning: --admin is only used with --prod; ignoring.")
+    return {
         "REDIS_HOST": "127.0.0.1",
         "REDIS_PORT": "6379",
         "REDIS_DB": "0",
@@ -29,9 +46,25 @@ def main():
         "PRINTER_MAINTENANCE_BATCH_SIZE": "100",
     }
 
+
+def main():
     parser = argparse.ArgumentParser(
         description="Create a .env file with variables",
-        epilog="Example: create_env.py -v DB_USER=postgres -v DB_PASSWORD=secret",
+        epilog="Example: create_env.py --prod --admin <SENHA> -v CORS_ORIGINS=http://192.168.0.10:8088",
+    )
+
+    parser.add_argument(
+        "--prod",
+        action="store_true",
+        help="Generate production .env for root compose.yaml",
+    )
+
+    parser.add_argument(
+        "--admin",
+        type=str,
+        default=None,
+        metavar="PASSWORD",
+        help="Initial ADMIN_INITIAL_PASSWORD (used with --prod)",
     )
 
     parser.add_argument(
@@ -72,6 +105,7 @@ def main():
     )
 
     args = parser.parse_args()
+    variables_default = build_default_variables(args.prod, args.admin)
 
     if args.list:
         print("\n")
@@ -91,12 +125,14 @@ def main():
                 key, value = var.split("=", 1)
                 if key in variables_default:
                     variables_default[key] = value
+                else:
+                    print(f"Warning: ignoring unknown variable '{key}'.")
             except ValueError:
                 print(f"Warning: ignoring invalid variable format '{var}'. Format should be KEY=VALUE.")
 
         create_env(variables_default, args.path)
 
-    elif args.no_interative:
+    elif args.no_interative or (args.prod and args.admin is not None):
         create_env(variables_default, args.path)
 
     else:
