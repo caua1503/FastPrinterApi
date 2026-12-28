@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { isPreviewMode } from "../config/env";
 import { useAuth } from "../context/AuthContext";
@@ -18,6 +18,7 @@ import {
 import type { Supply, SupplyPayload, SupplyType, SupplyTypePayload } from "../types";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Badge } from "../components/ui/StatusBadge";
+import { UnderlineTabs, type TabItem } from "../components/ui/Tabs";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
 import { Input, NativeSelect } from "../components/ui/input";
@@ -125,6 +126,7 @@ export function SuprimentosPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const [supplySearch, setSupplySearch] = useState("");
+  const [supplyTypeFilter, setSupplyTypeFilter] = useState("");
   const [typeSearch, setTypeSearch] = useState("");
 
   const [supplyModalOpen, setSupplyModalOpen] = useState(false);
@@ -238,8 +240,12 @@ export function SuprimentosPage() {
 
   const filteredSupplies = useMemo(() => {
     const term = supplySearch.toLowerCase().trim();
-    if (!term) return supplies;
+    const parsedTypeFilter = supplyTypeFilter ? Number(supplyTypeFilter) : null;
     return supplies.filter((supply) => {
+      if (parsedTypeFilter !== null && supply.supply_type_id !== parsedTypeFilter) {
+        return false;
+      }
+      if (!term) return true;
       const typeName = typeById.get(supply.supply_type_id)?.name ?? "";
       return (
         supply.name.toLowerCase().includes(term) ||
@@ -248,13 +254,26 @@ export function SuprimentosPage() {
         (supply.description ?? "").toLowerCase().includes(term)
       );
     });
-  }, [supplies, supplySearch, typeById]);
+  }, [supplies, supplySearch, supplyTypeFilter, typeById]);
 
   const filteredSupplyTypes = useMemo(() => {
     const term = typeSearch.toLowerCase().trim();
     if (!term) return supplyTypes;
     return supplyTypes.filter((type) => type.name.toLowerCase().includes(term));
   }, [supplyTypes, typeSearch]);
+
+  const tabItems = useMemo<TabItem<TabKey>[]>(
+    () => [
+      { value: "supplies", label: "Suprimentos", count: supplies.length },
+      { value: "types", label: "Tipos de suprimento", count: supplyTypes.length },
+    ],
+    [supplies.length, supplyTypes.length]
+  );
+
+  const clearSupplyFilters = () => {
+    setSupplySearch("");
+    setSupplyTypeFilter("");
+  };
 
   const openCreateSupplyModal = () => {
     setNotice(null);
@@ -547,6 +566,9 @@ export function SuprimentosPage() {
         return;
       }
       setSupplyTypes((prev) => prev.filter((item) => item.id !== deletingType.id));
+      if (supplyTypeFilter === String(deletingType.id)) {
+        setSupplyTypeFilter("");
+      }
       setDeletingType(null);
       return;
     }
@@ -556,6 +578,9 @@ export function SuprimentosPage() {
     try {
       await deleteSupplyType(deletingType.id);
       setSupplyTypes((prev) => prev.filter((item) => item.id !== deletingType.id));
+      if (supplyTypeFilter === String(deletingType.id)) {
+        setSupplyTypeFilter("");
+      }
       setDeletingType(null);
     } catch (err) {
       if (err instanceof ApiError) {
@@ -588,21 +613,16 @@ export function SuprimentosPage() {
     }
   };
 
-  const handleTabKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
-      event.preventDefault();
-      setActiveTab((prev) => (prev === "supplies" ? "types" : "supplies"));
-    }
-  };
-
   const isInitialLoading = !isPreviewMode && loading && !hasLoaded;
+  const hasSupplyFilters = supplySearch.trim() !== "" || supplyTypeFilter !== "";
+  const hasTypeFilters = typeSearch.trim() !== "";
 
   if (isInitialLoading) {
     return <SuprimentosSkeleton />;
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {!isPreviewMode && error && (
         <Card>
           <CardContent className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 py-4">
@@ -638,125 +658,159 @@ export function SuprimentosPage() {
 
       {(isPreviewMode || hasLoaded) && (
         <>
-          <div className="flex items-center justify-between gap-3">
-            <div
-              role="tablist"
-              aria-label="Seções de suprimentos"
-              onKeyDown={handleTabKeyDown}
-              className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)]"
-            >
-              <button
-                id="tab-supplies"
+          <UnderlineTabs
+            items={tabItems}
+            value={activeTab}
+            onChange={setActiveTab}
+            ariaLabel="Seções de suprimentos"
+          />
+
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="flex flex-wrap items-end gap-2.5 flex-1 min-w-[240px]">
+              <div className="space-y-1 flex-1 min-w-[200px] max-w-[300px]">
+                <label
+                  htmlFor="supply-search"
+                  className="block text-[11px] font-medium text-[var(--text-muted)]"
+                >
+                  Buscar
+                </label>
+                <div className="relative">
+                  <Search
+                    className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <Input
+                    id="supply-search"
+                    value={activeTab === "supplies" ? supplySearch : typeSearch}
+                    onChange={(event) =>
+                      activeTab === "supplies"
+                        ? setSupplySearch(event.target.value)
+                        : setTypeSearch(event.target.value)
+                    }
+                    placeholder={
+                      activeTab === "supplies" ? "Buscar suprimento..." : "Buscar tipo..."
+                    }
+                    aria-label={
+                      activeTab === "supplies"
+                        ? "Buscar suprimento"
+                        : "Buscar tipo de suprimento"
+                    }
+                    className="pl-9"
+                  />
+                </div>
+              </div>
+
+              {activeTab === "supplies" && (
+                <div className="space-y-1 w-full sm:w-48">
+                  <label
+                    htmlFor="supply-type-filter"
+                    className="block text-[11px] font-medium text-[var(--text-muted)]"
+                  >
+                    Tipo
+                  </label>
+                  <NativeSelect
+                    id="supply-type-filter"
+                    value={supplyTypeFilter}
+                    onChange={(event) => setSupplyTypeFilter(event.target.value)}
+                    aria-label="Filtrar por tipo de suprimento"
+                  >
+                    <option value="">Todos</option>
+                    {supplyTypes.map((type) => (
+                      <option key={type.id} value={String(type.id)}>
+                        {type.name}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
                 type="button"
-                role="tab"
-                aria-selected={activeTab === "supplies"}
-                aria-controls="panel-supplies"
-                onClick={() => setActiveTab("supplies")}
-                className={cn(
-                  "t-press inline-flex items-center gap-2 h-8 px-3 rounded-md text-xs font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
-                  activeTab === "supplies"
-                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border)]"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent"
-                )}
+                variant="secondary"
+                onClick={handleRefresh}
+                disabled={refreshing}
               >
-                <span>Suprimentos</span>
-                <span className="tabular-nums text-[11px] text-[var(--text-muted)]">
-                  {supplies.length}
-                </span>
-              </button>
-              <button
-                id="tab-types"
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "types"}
-                aria-controls="panel-types"
-                onClick={() => setActiveTab("types")}
-                className={cn(
-                  "t-press inline-flex items-center gap-2 h-8 px-3 rounded-md text-xs font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
-                  activeTab === "types"
-                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border)]"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent"
-                )}
-              >
-                <span>Tipos de Suprimento</span>
-                <span className="tabular-nums text-[11px] text-[var(--text-muted)]">
-                  {supplyTypes.length}
-                </span>
-              </button>
+                <RefreshCw
+                  className={cn("w-4 h-4", refreshing && "animate-spin")}
+                  aria-hidden="true"
+                />
+                <span>Atualizar</span>
+              </Button>
+              {canManage &&
+                (activeTab === "supplies" ? (
+                  <Button type="button" variant="primary" onClick={openCreateSupplyModal}>
+                    <Plus className="w-4 h-4" aria-hidden="true" />
+                    <span>Novo suprimento</span>
+                  </Button>
+                ) : (
+                  <Button type="button" variant="primary" onClick={openCreateTypeModal}>
+                    <Plus className="w-4 h-4" aria-hidden="true" />
+                    <span>Novo tipo</span>
+                  </Button>
+                ))}
             </div>
           </div>
 
           {activeTab === "supplies" ? (
-            <div
-              id="panel-supplies"
-              role="tabpanel"
-              aria-labelledby="tab-supplies"
-              className="space-y-4"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="relative flex-1 min-w-[200px] max-w-xs">
-                  <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
-                  <Input
-                    value={supplySearch}
-                    onChange={(event) => setSupplySearch(event.target.value)}
-                    placeholder="Buscar suprimento..."
-                    aria-label="Buscar suprimento"
-                    className="pl-9"
-                  />
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={handleRefresh}
-                    disabled={refreshing}
-                  >
-                    <RefreshCw className={cn("w-3.5 h-3.5", refreshing && "animate-spin")} />
-                    <span>Atualizar</span>
-                  </Button>
-                  {canManage && (
-                    <Button type="button" variant="primary" onClick={openCreateSupplyModal}>
-                      <Plus className="w-4 h-4" />
-                      <span>Novo suprimento</span>
-                    </Button>
-                  )}
-                </div>
-              </div>
-
+            <div role="tabpanel" aria-label="Suprimentos">
               <Card>
                 <CardContent className="p-0">
                   {filteredSupplies.length === 0 ? (
                     <EmptyState
                       message={
-                        supplySearch.trim()
-                          ? `Nenhum suprimento encontrado para "${supplySearch.trim()}".`
+                        hasSupplyFilters
+                          ? "Nenhum suprimento encontrado para os filtros aplicados."
                           : "Nenhum suprimento cadastrado."
+                      }
+                      description={
+                        hasSupplyFilters
+                          ? "Tente ajustar a busca ou limpar o filtro de tipo."
+                          : canManage
+                            ? "Cadastre o primeiro suprimento para vinculá-lo às impressoras."
+                            : undefined
+                      }
+                      action={
+                        hasSupplyFilters ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={clearSupplyFilters}
+                          >
+                            Limpar filtros
+                          </Button>
+                        ) : canManage ? (
+                          <Button
+                            type="button"
+                            variant="primary"
+                            size="sm"
+                            onClick={openCreateSupplyModal}
+                          >
+                            <Plus className="w-4 h-4" aria-hidden="true" />
+                            <span>Novo suprimento</span>
+                          </Button>
+                        ) : undefined
                       }
                     />
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-[13px] border-collapse">
                         <thead>
-                          <tr className="border-b border-[var(--border)]">
-                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
-                              ID
-                            </th>
-                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
-                              Nome
-                            </th>
-                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
-                              Tipo
-                            </th>
-                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
+                          <tr className="text-xs font-medium text-[var(--text-muted)] border-b border-[var(--border)]">
+                            <th className="text-left py-2.5 pl-5 pr-3 font-medium">Suprimento</th>
+                            <th className="text-left py-2.5 px-3 font-medium">Tipo</th>
+                            <th
+                              className={cn(
+                                "text-left py-2.5 font-medium",
+                                canManage ? "px-3" : "pl-3 pr-5"
+                              )}
+                            >
                               Marca
                             </th>
-                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
-                              Descrição
-                            </th>
                             {canManage && (
-                              <th className="text-right py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
+                              <th className="text-right py-2.5 pl-3 pr-5 font-medium w-28">
                                 Ações
                               </th>
                             )}
@@ -773,41 +827,50 @@ export function SuprimentosPage() {
                                 key={supply.id}
                                 className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
                               >
-                                <td className="py-3 px-4 font-mono text-xs text-[var(--text-muted)] tabular-nums">
-                                  {supply.id}
+                                <td className="py-2.5 pl-5 pr-3">
+                                  <div className="font-medium text-[var(--text-primary)]">
+                                    {supply.name}
+                                  </div>
+                                  {supply.description?.trim() && (
+                                    <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                                      {supply.description.trim()}
+                                    </div>
+                                  )}
                                 </td>
-                                <td className="py-3 px-4 font-medium text-[var(--text-primary)]">
-                                  {supply.name}
-                                </td>
-                                <td className="py-3 px-4">
+                                <td className="py-2.5 px-3">
                                   <Badge tone="neutral">{typeName}</Badge>
                                 </td>
-                                <td className="py-3 px-4 text-[var(--text-secondary)]">
+                                <td
+                                  className={cn(
+                                    "py-2.5 text-[var(--text-secondary)]",
+                                    canManage ? "px-3" : "pl-3 pr-5"
+                                  )}
+                                >
                                   {supply.brand}
                                 </td>
-                                <td className="py-3 px-4 text-[var(--text-secondary)]">
-                                  {supply.description?.trim() ? supply.description : "—"}
-                                </td>
                                 {canManage && (
-                                  <td className="py-3 px-4">
+                                  <td className="py-2.5 pl-3 pr-5">
                                     <div className="flex items-center justify-end gap-1">
                                       <Button
                                         type="button"
                                         variant="ghost"
                                         size="icon-sm"
                                         aria-label={`Editar ${supply.name}`}
+                                        title="Editar"
                                         onClick={() => openEditSupplyModal(supply)}
                                       >
-                                        <Pencil className="w-3.5 h-3.5" />
+                                        <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                                       </Button>
                                       <Button
                                         type="button"
                                         variant="ghost"
                                         size="icon-sm"
                                         aria-label={`Excluir ${supply.name}`}
+                                        title="Excluir"
+                                        className="hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
                                         onClick={() => openDeleteSupplyModal(supply)}
                                       >
-                                        <Trash2 className="w-3.5 h-3.5 text-[var(--status-danger)]" />
+                                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                                       </Button>
                                     </div>
                                   </td>
@@ -823,70 +886,62 @@ export function SuprimentosPage() {
               </Card>
             </div>
           ) : (
-            <div
-              id="panel-types"
-              role="tabpanel"
-              aria-labelledby="tab-types"
-              className="space-y-4"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="relative flex-1 min-w-[200px] max-w-xs">
-                  <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
-                  <Input
-                    value={typeSearch}
-                    onChange={(event) => setTypeSearch(event.target.value)}
-                    placeholder="Buscar tipo..."
-                    aria-label="Buscar tipo de suprimento"
-                    className="pl-9"
-                  />
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={handleRefresh}
-                    disabled={refreshing}
-                  >
-                    <RefreshCw className={cn("w-3.5 h-3.5", refreshing && "animate-spin")} />
-                    <span>Atualizar</span>
-                  </Button>
-                  {canManage && (
-                    <Button type="button" variant="primary" onClick={openCreateTypeModal}>
-                      <Plus className="w-4 h-4" />
-                      <span>Novo tipo</span>
-                    </Button>
-                  )}
-                </div>
-              </div>
-
+            <div role="tabpanel" aria-label="Tipos de suprimento">
               <Card>
                 <CardContent className="p-0">
                   {filteredSupplyTypes.length === 0 ? (
                     <EmptyState
                       message={
-                        typeSearch.trim()
+                        hasTypeFilters
                           ? `Nenhum tipo encontrado para "${typeSearch.trim()}".`
                           : "Nenhum tipo de suprimento cadastrado."
+                      }
+                      description={
+                        hasTypeFilters
+                          ? "Tente buscar por outro termo ou limpe o filtro."
+                          : canManage
+                            ? "Cadastre um tipo para categorizar os suprimentos."
+                            : undefined
+                      }
+                      action={
+                        hasTypeFilters ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => setTypeSearch("")}
+                          >
+                            Limpar filtros
+                          </Button>
+                        ) : canManage ? (
+                          <Button
+                            type="button"
+                            variant="primary"
+                            size="sm"
+                            onClick={openCreateTypeModal}
+                          >
+                            <Plus className="w-4 h-4" aria-hidden="true" />
+                            <span>Novo tipo</span>
+                          </Button>
+                        ) : undefined
                       }
                     />
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-[13px] border-collapse">
                         <thead>
-                          <tr className="border-b border-[var(--border)]">
-                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
-                              ID
-                            </th>
-                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
-                              Nome
-                            </th>
-                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
+                          <tr className="text-xs font-medium text-[var(--text-muted)] border-b border-[var(--border)]">
+                            <th className="text-left py-2.5 pl-5 pr-3 font-medium">Tipo</th>
+                            <th
+                              className={cn(
+                                "text-left py-2.5 font-medium",
+                                canManage ? "px-3" : "pl-3 pr-5"
+                              )}
+                            >
                               Suprimentos vinculados
                             </th>
                             {canManage && (
-                              <th className="text-right py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
+                              <th className="text-right py-2.5 pl-3 pr-5 font-medium w-28">
                                 Ações
                               </th>
                             )}
@@ -901,35 +956,40 @@ export function SuprimentosPage() {
                                 key={supplyType.id}
                                 className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
                               >
-                                <td className="py-3 px-4 font-mono text-xs text-[var(--text-muted)] tabular-nums">
-                                  {supplyType.id}
-                                </td>
-                                <td className="py-3 px-4 font-medium text-[var(--text-primary)]">
+                                <td className="py-2.5 pl-5 pr-3 font-medium text-[var(--text-primary)]">
                                   {supplyType.name}
                                 </td>
-                                <td className="py-3 px-4 text-[var(--text-secondary)] tabular-nums">
+                                <td
+                                  className={cn(
+                                    "py-2.5 text-[var(--text-secondary)] tabular-nums",
+                                    canManage ? "px-3" : "pl-3 pr-5"
+                                  )}
+                                >
                                   {linkedCount}
                                 </td>
                                 {canManage && (
-                                  <td className="py-3 px-4">
+                                  <td className="py-2.5 pl-3 pr-5">
                                     <div className="flex items-center justify-end gap-1">
                                       <Button
                                         type="button"
                                         variant="ghost"
                                         size="icon-sm"
                                         aria-label={`Editar ${supplyType.name}`}
+                                        title="Editar"
                                         onClick={() => openEditTypeModal(supplyType)}
                                       >
-                                        <Pencil className="w-3.5 h-3.5" />
+                                        <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                                       </Button>
                                       <Button
                                         type="button"
                                         variant="ghost"
                                         size="icon-sm"
                                         aria-label={`Excluir ${supplyType.name}`}
+                                        title="Excluir"
+                                        className="hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
                                         onClick={() => openDeleteTypeModal(supplyType)}
                                       >
-                                        <Trash2 className="w-3.5 h-3.5 text-[var(--status-danger)]" />
+                                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                                       </Button>
                                     </div>
                                   </td>
@@ -972,7 +1032,7 @@ export function SuprimentosPage() {
                 className="rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-warn-bg)] text-[var(--status-warn)]"
               >
                 Nenhum tipo de suprimento cadastrado. Cadastre um tipo na aba "Tipos de
-                Suprimento" antes de continuar.
+                suprimento" antes de continuar.
               </div>
             )}
 

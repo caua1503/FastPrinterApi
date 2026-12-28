@@ -6,7 +6,7 @@ function Card({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="card"
       className={cn(
-        "bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border)] rounded-xl",
+        "bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border)] rounded-xl overflow-hidden",
         className
       )}
       {...props}
@@ -18,7 +18,7 @@ function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="card-header"
-      className={cn("flex items-center justify-between gap-3 px-5 py-4 border-b border-[var(--border-subtle)]", className)}
+      className={cn("flex items-center justify-between gap-3 px-5 py-3.5 border-b border-[var(--border-subtle)]", className)}
       {...props}
     />
   );
@@ -28,7 +28,7 @@ function CardTitle({ className, ...props }: React.ComponentProps<"h2">) {
   return (
     <h2
       data-slot="card-title"
-      className={cn("text-sm font-semibold text-[var(--text-primary)] text-left", className)}
+      className={cn("text-[13px] font-semibold text-[var(--text-primary)] text-left", className)}
       {...props}
     />
   );

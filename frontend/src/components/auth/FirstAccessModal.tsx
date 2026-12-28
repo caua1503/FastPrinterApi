@@ -1,5 +1,7 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Check, Loader2 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
+import { cn } from "../../lib/utils";
 import { ApiError } from "../../services/api";
 import { Button } from "../ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card";
@@ -18,6 +20,12 @@ export function FirstAccessModal({ onClose, previewMode = false }: FirstAccessMo
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const currentPasswordRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    currentPasswordRef.current?.focus();
+  }, []);
+
   useEffect(() => {
     if (!onClose) return;
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -28,6 +36,18 @@ export function FirstAccessModal({ onClose, previewMode = false }: FirstAccessMo
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose, isSubmitting]);
+
+  const hasNewPassword = newPassword.length > 0;
+  const hasMinLength = newPassword.length >= 6;
+  const isDifferentFromCurrent =
+    currentPassword.length > 0 ? newPassword !== currentPassword : true;
+  const newPasswordTooShort = hasNewPassword && !hasMinLength;
+  const newPasswordSameAsCurrent =
+    hasNewPassword && currentPassword.length > 0 && newPassword === currentPassword;
+
+  const hasConfirm = confirmPassword.length > 0;
+  const passwordsMatch = confirmPassword === newPassword;
+  const confirmMismatch = hasConfirm && !passwordsMatch;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -41,12 +61,12 @@ export function FirstAccessModal({ onClose, previewMode = false }: FirstAccessMo
       setError("A nova senha deve ter pelo menos 6 caracteres.");
       return;
     }
-    if (newPassword !== confirmPassword) {
-      setError("A confirmação não confere com a nova senha.");
-      return;
-    }
     if (newPassword === currentPassword) {
       setError("A nova senha deve ser diferente da senha atual.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError("A confirmação não confere com a nova senha.");
       return;
     }
 
@@ -92,14 +112,16 @@ export function FirstAccessModal({ onClose, previewMode = false }: FirstAccessMo
 
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-            {error && (
-              <div
-                role="alert"
-                className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
-              >
-                {error}
-              </div>
-            )}
+            <div className="min-h-9 flex items-center" aria-live="polite">
+              {error ? (
+                <div
+                  role="alert"
+                  className="t-text-swap w-full rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+                >
+                  {error}
+                </div>
+              ) : null}
+            </div>
 
             <div className="space-y-1.5">
               <label
@@ -109,14 +131,17 @@ export function FirstAccessModal({ onClose, previewMode = false }: FirstAccessMo
                 Senha atual
               </label>
               <Input
+                ref={currentPasswordRef}
                 id="first-access-current-password"
                 type="password"
                 autoComplete="current-password"
-                autoFocus
                 required
                 disabled={isSubmitting}
                 value={currentPassword}
-                onChange={(event) => setCurrentPassword(event.target.value)}
+                onChange={(event) => {
+                  setCurrentPassword(event.target.value);
+                  if (error) setError(null);
+                }}
               />
             </div>
 
@@ -132,10 +157,46 @@ export function FirstAccessModal({ onClose, previewMode = false }: FirstAccessMo
                 type="password"
                 autoComplete="new-password"
                 required
+                aria-invalid={newPasswordTooShort || newPasswordSameAsCurrent}
+                aria-describedby="first-access-password-requirements"
                 disabled={isSubmitting}
                 value={newPassword}
-                onChange={(event) => setNewPassword(event.target.value)}
+                onChange={(event) => {
+                  setNewPassword(event.target.value);
+                  if (error) setError(null);
+                }}
               />
+              <ul
+                id="first-access-password-requirements"
+                className="space-y-1 pt-0.5 text-xs"
+              >
+                <li
+                  className={cn(
+                    "flex items-center gap-1.5",
+                    hasMinLength
+                      ? "text-[var(--status-ok)]"
+                      : newPasswordTooShort
+                        ? "text-[var(--status-danger)]"
+                        : "text-[var(--text-muted)]"
+                  )}
+                >
+                  <Check className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>Pelo menos 6 caracteres</span>
+                </li>
+                <li
+                  className={cn(
+                    "flex items-center gap-1.5",
+                    newPasswordSameAsCurrent
+                      ? "text-[var(--status-danger)]"
+                      : hasNewPassword && currentPassword.length > 0 && isDifferentFromCurrent
+                        ? "text-[var(--status-ok)]"
+                        : "text-[var(--text-muted)]"
+                  )}
+                >
+                  <Check className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>Diferente da senha atual</span>
+                </li>
+              </ul>
             </div>
 
             <div className="space-y-1.5">
@@ -150,10 +211,24 @@ export function FirstAccessModal({ onClose, previewMode = false }: FirstAccessMo
                 type="password"
                 autoComplete="new-password"
                 required
+                aria-invalid={confirmMismatch}
+                aria-describedby="first-access-confirm-feedback"
                 disabled={isSubmitting}
                 value={confirmPassword}
-                onChange={(event) => setConfirmPassword(event.target.value)}
+                onChange={(event) => {
+                  setConfirmPassword(event.target.value);
+                  if (error) setError(null);
+                }}
               />
+              <div id="first-access-confirm-feedback" className="min-h-4 text-xs" aria-live="polite">
+                {confirmMismatch ? (
+                  <span className="text-[var(--status-danger)]">
+                    As senhas não conferem.
+                  </span>
+                ) : hasConfirm && passwordsMatch && hasMinLength ? (
+                  <span className="text-[var(--status-ok)]">Senhas conferem.</span>
+                ) : null}
+              </div>
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2">
@@ -177,7 +252,14 @@ export function FirstAccessModal({ onClose, previewMode = false }: FirstAccessMo
                 </Button>
               )}
               <Button type="submit" variant="primary" disabled={isSubmitting}>
-                {isSubmitting ? "Salvando..." : "Salvar nova senha"}
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                    <span>Salvando...</span>
+                  </>
+                ) : (
+                  "Salvar nova senha"
+                )}
               </Button>
             </div>
           </form>

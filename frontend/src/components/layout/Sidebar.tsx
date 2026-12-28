@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { useAuth } from "../../context/AuthContext";
+import { useAlertsCount } from "../../context/AlertsCountContext";
 import { APP_ROUTES } from "../../context/RouterContext";
 
 interface SidebarProps {
@@ -35,6 +36,7 @@ const pageIcons: Record<PageKey, React.ComponentType<{ className?: string }>> = 
 
 export function Sidebar({ activePage, onSelectPage }: SidebarProps) {
   const { hasRole, logout } = useAuth();
+  const { pendingCount } = useAlertsCount();
   const visibleRoutes = APP_ROUTES.filter((route) => hasRole(route.minRole));
 
   return (
@@ -52,24 +54,39 @@ export function Sidebar({ activePage, onSelectPage }: SidebarProps) {
         {visibleRoutes.map((route) => {
           const isActive = activePage === route.page;
           const Icon = pageIcons[route.page];
+          const showAlertBadge = route.page === "alertas" && pendingCount > 0;
+          const badgeText = pendingCount > 99 ? "99+" : String(pendingCount);
 
           return (
             <button
               key={route.page}
               type="button"
               onClick={() => onSelectPage(route.page)}
-              aria-label={route.label}
-              title={route.label}
+              aria-label={showAlertBadge ? `${route.label} (${pendingCount} pendentes)` : route.label}
+              title={showAlertBadge ? `${route.label} (${pendingCount} pendentes)` : route.label}
               aria-current={isActive ? "page" : undefined}
               className={cn(
-                "t-press flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] w-full text-left max-md:justify-center max-md:px-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
+                "t-press relative flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] w-full text-left max-md:justify-center max-md:px-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
                 isActive
                   ? "bg-[var(--bg-active)] text-[var(--text-primary)] font-medium"
                   : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               )}
             >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span className="truncate max-md:hidden">{route.label}</span>
+              <span className="relative inline-flex shrink-0">
+                <Icon className="w-4 h-4 shrink-0" />
+                {showAlertBadge && (
+                  <span
+                    aria-hidden="true"
+                    className="hidden max-md:block absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-[var(--status-danger)]"
+                  />
+                )}
+              </span>
+              <span className="truncate flex-1 max-md:hidden">{route.label}</span>
+              {showAlertBadge && (
+                <span className="max-md:hidden text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-[var(--status-danger-bg)] text-[var(--status-danger)] font-medium leading-none">
+                  {badgeText}
+                </span>
+              )}
             </button>
           );
         })}

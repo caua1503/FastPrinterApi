@@ -61,16 +61,16 @@ export function Topbar({ activePage, onSelectPage }: TopbarProps) {
   }, [menuOpen]);
 
   return (
-    <header className="h-14 bg-[var(--bg-surface)] border-b border-[var(--border)] flex items-center justify-between gap-4 px-6 shrink-0">
+    <header className="sticky top-0 z-20 h-14 bg-[var(--bg-surface)] border-b border-[var(--border)] flex items-center justify-between gap-4 px-6 max-md:px-4 shrink-0">
       <div className="flex items-center gap-2.5 min-w-0">
         <h1
           key={activePage}
-          className="t-text-swap text-base font-semibold text-[var(--text-primary)] m-0 truncate"
+          className="t-text-swap text-base font-semibold tracking-[-0.015em] text-[var(--text-primary)] m-0 truncate"
         >
           {title}
         </h1>
         {isPreview && (
-          <Badge tone="warn" dot className="shrink-0">
+          <Badge tone="warn" dot className="shrink-0 max-sm:hidden">
             Preview · dados simulados
           </Badge>
         )}

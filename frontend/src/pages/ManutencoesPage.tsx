@@ -5,7 +5,6 @@ import {
   useRef,
   useState,
   type FormEvent,
-  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
 import { Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
@@ -37,7 +36,7 @@ import type {
   PrinterTrashHistoryPayload,
 } from "../types";
 import { EmptyState } from "../components/ui/EmptyState";
-import { Badge, type StatusTone } from "../components/ui/StatusBadge";
+import { UnderlineTabs } from "../components/ui/Tabs";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
 import { Input, NativeSelect } from "../components/ui/input";
@@ -88,20 +87,6 @@ function formatDate(value: string): string {
     return `${day}/${month}/${year}`;
   }
   return value;
-}
-
-function getMaintenanceTypeTone(eventType: string): StatusTone {
-  const normalized = eventType
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim()
-    .toLowerCase();
-
-  if (normalized.includes("preventiv")) return "info";
-  if (normalized.includes("corretiv")) return "warn";
-  if (normalized.includes("limpez")) return "ok";
-  if (normalized.includes("troca") || normalized.includes("reparo")) return "neutral";
-  return "neutral";
 }
 
 function getErrorMessage(err: unknown, fallback: string): string {
@@ -164,8 +149,8 @@ function ModalDialog({
 function ManutencoesSkeleton() {
   return (
     <div className="space-y-4" aria-busy="true" aria-label="Carregando histórico de manutenções">
-      <div className="h-9 w-80 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="h-10 w-80 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="h-9 w-52 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
           <div className="h-9 w-44 rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
@@ -177,10 +162,17 @@ function ManutencoesSkeleton() {
         </div>
       </div>
       <Card>
-        <CardContent className="space-y-3 py-5">
-          {Array.from({ length: 5 }).map((_, idx) => (
-            <div key={idx} className="h-4 w-full rounded bg-[var(--bg-subtle)] animate-pulse" />
-          ))}
+        <CardContent className="p-0">
+          <div className="divide-y divide-[var(--border-subtle)]">
+            {Array.from({ length: 5 }).map((_, idx) => (
+              <div key={idx} className="flex items-center gap-4 px-5 py-3">
+                <div className="h-4 w-36 rounded bg-[var(--bg-subtle)] animate-pulse" />
+                <div className="h-5 w-24 rounded-full bg-[var(--bg-subtle)] animate-pulse" />
+                <div className="h-4 flex-1 max-w-xs rounded bg-[var(--bg-subtle)] animate-pulse" />
+                <div className="h-4 w-20 rounded bg-[var(--bg-subtle)] animate-pulse" />
+              </div>
+            ))}
+          </div>
         </CardContent>
       </Card>
     </div>
@@ -248,8 +240,6 @@ export function ManutencoesPage() {
   const historiesAbortRef = useRef<AbortController | null>(null);
   const hasLoadedRef = useRef(isPreviewMode);
   const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const maintenanceTabRef = useRef<HTMLButtonElement | null>(null);
-  const trashTabRef = useRef<HTMLButtonElement | null>(null);
 
   const parsedPrinterFilter = useMemo(() => {
     if (printerFilter === "all") return undefined;
@@ -270,6 +260,10 @@ export function ManutencoesPage() {
     }
     return null;
   }, [timeStart, timeEnd]);
+
+  const hasActiveFilters = Boolean(
+    searchTerm.trim() || printerFilter !== "all" || activePreset !== "30d"
+  );
 
   const loadPrinters = useCallback(async () => {
     if (isPreviewMode) return;
@@ -402,6 +396,13 @@ export function ManutencoesPage() {
     setTimeEnd(daysAgoIso(0));
   };
 
+  const handleClearFilters = () => {
+    setSearchTerm("");
+    setPrinterFilter("all");
+    setTimeStart(daysAgoIso(30));
+    setTimeEnd(daysAgoIso(0));
+  };
+
   const printerById = useMemo(() => {
     const map = new Map<number, PrinterApi>();
     for (const printer of printers) {
@@ -458,10 +459,12 @@ export function ManutencoesPage() {
     const term = searchTerm.toLowerCase().trim();
     if (!term) return periodMaintenanceItems;
     return periodMaintenanceItems.filter((item) => {
-      const printerName = printerById.get(item.printer_id)?.name ?? "";
+      const printer = printerById.get(item.printer_id);
+      const printerName = printer?.name ?? "";
+      const deptName = printer?.department_id?.name ?? "";
       return (
-        String(item.id).includes(term) ||
         printerName.toLowerCase().includes(term) ||
+        deptName.toLowerCase().includes(term) ||
         item.event_type.toLowerCase().includes(term) ||
         formatDate(item.date).toLowerCase().includes(term) ||
         (item.description ?? "").toLowerCase().includes(term)
@@ -473,10 +476,12 @@ export function ManutencoesPage() {
     const term = searchTerm.toLowerCase().trim();
     if (!term) return periodTrashItems;
     return periodTrashItems.filter((item) => {
-      const printerName = printerById.get(item.printer_id)?.name ?? "";
+      const printer = printerById.get(item.printer_id);
+      const printerName = printer?.name ?? "";
+      const deptName = printer?.department_id?.name ?? "";
       return (
-        String(item.id).includes(term) ||
         printerName.toLowerCase().includes(term) ||
+        deptName.toLowerCase().includes(term) ||
         formatDate(item.date).toLowerCase().includes(term) ||
         (item.description ?? "").toLowerCase().includes(term)
       );
@@ -811,19 +816,6 @@ export function ManutencoesPage() {
     }
   };
 
-  const handleTabKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
-      event.preventDefault();
-      const nextTab: TabKey = activeTab === "maintenance" ? "trash" : "maintenance";
-      setActiveTab(nextTab);
-      if (nextTab === "maintenance") {
-        maintenanceTabRef.current?.focus();
-      } else {
-        trashTabRef.current?.focus();
-      }
-    }
-  };
-
   const isInitialLoading = !isPreviewMode && loading && !hasLoaded;
 
   if (isInitialLoading) {
@@ -831,7 +823,7 @@ export function ManutencoesPage() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {!isPreviewMode && error && (
         <Card>
           <CardContent className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 py-4">
@@ -862,62 +854,23 @@ export function ManutencoesPage() {
 
       {(isPreviewMode || hasLoaded) && (
         <>
-          <div className="flex items-center justify-between gap-3">
-            <div
-              role="tablist"
-              aria-label="Seções de manutenção e limpeza"
-              onKeyDown={handleTabKeyDown}
-              className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)]"
-            >
-              <button
-                ref={maintenanceTabRef}
-                id="tab-maintenance"
-                type="button"
-                role="tab"
-                tabIndex={activeTab === "maintenance" ? 0 : -1}
-                aria-selected={activeTab === "maintenance"}
-                aria-controls="panel-maintenance"
-                onClick={() => setActiveTab("maintenance")}
-                className={cn(
-                  "t-press inline-flex items-center gap-2 h-8 px-3 rounded-md text-xs font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
-                  activeTab === "maintenance"
-                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border)]"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent"
-                )}
-              >
-                <span>Manutenções</span>
-                <span className="tabular-nums text-[11px] text-[var(--text-muted)]">
-                  {maintenanceCount}
-                </span>
-              </button>
-              <button
-                ref={trashTabRef}
-                id="tab-trash"
-                type="button"
-                role="tab"
-                tabIndex={activeTab === "trash" ? 0 : -1}
-                aria-selected={activeTab === "trash"}
-                aria-controls="panel-trash"
-                onClick={() => setActiveTab("trash")}
-                className={cn(
-                  "t-press inline-flex items-center gap-2 h-8 px-3 rounded-md text-xs font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
-                  activeTab === "trash"
-                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border)]"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent"
-                )}
-              >
-                <span>Limpeza de Lixeira</span>
-                <span className="tabular-nums text-[11px] text-[var(--text-muted)]">
-                  {trashCount}
-                </span>
-              </button>
-            </div>
-          </div>
+          <UnderlineTabs
+            ariaLabel="Seções de manutenção e limpeza"
+            value={activeTab}
+            onChange={setActiveTab}
+            items={[
+              { value: "maintenance", label: "Manutenções", count: maintenanceCount },
+              { value: "trash", label: "Limpeza de Lixeira", count: trashCount },
+            ]}
+          />
 
-          <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+          <div className="flex flex-wrap items-end justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
               <div className="relative flex-1 min-w-[180px] sm:max-w-[220px]">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
+                <Search
+                  className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none"
+                  aria-hidden="true"
+                />
                 <Input
                   value={searchTerm}
                   onChange={(event) => setSearchTerm(event.target.value)}
@@ -935,7 +888,7 @@ export function ManutencoesPage() {
                 />
               </div>
 
-              <div className="w-full sm:w-48">
+              <div className="w-full sm:w-44">
                 <NativeSelect
                   value={printerFilter}
                   onChange={(event) => setPrinterFilter(event.target.value)}
@@ -985,7 +938,9 @@ export function ManutencoesPage() {
                     aria-label="Data inicial"
                     className="w-36 tabular-nums"
                   />
-                  <span className="text-xs text-[var(--text-muted)]">até</span>
+                  <span className="text-xs text-[var(--text-muted)]" aria-hidden="true">
+                    até
+                  </span>
                   <Input
                     type="date"
                     value={timeEnd}
@@ -1005,7 +960,10 @@ export function ManutencoesPage() {
                 onClick={handleRefresh}
                 disabled={refreshing}
               >
-                <RefreshCw className={cn("w-3.5 h-3.5", refreshing && "animate-spin")} />
+                <RefreshCw
+                  className={cn("w-3.5 h-3.5", refreshing && "animate-spin")}
+                  aria-hidden="true"
+                />
                 <span>Atualizar</span>
               </Button>
               {canManage && (
@@ -1018,9 +976,9 @@ export function ManutencoesPage() {
                       : openCreateTrashModal
                   }
                 >
-                  <Plus className="w-4 h-4" />
+                  <Plus className="w-4 h-4" aria-hidden="true" />
                   <span>
-                    {activeTab === "maintenance" ? "Nova manutenção" : "Registrar limpeza"}
+                    {activeTab === "maintenance" ? "Nova manutenção" : "Nova limpeza"}
                   </span>
                 </Button>
               )}
@@ -1045,224 +1003,300 @@ export function ManutencoesPage() {
             </div>
           )}
 
-          {!isInvalidDateRange && !isIncompleteDateRange && (isPreviewMode || !error) && (
-            activeTab === "maintenance" ? (
-            <div
-              id="panel-maintenance"
-              role="tabpanel"
-              aria-labelledby="tab-maintenance"
-              className="space-y-3"
-            >
-              <Card>
-                <CardContent className="p-0">
-                  {filteredMaintenanceItems.length === 0 ? (
-                    <EmptyState
-                      message={
-                        searchTerm.trim()
-                          ? `Nenhuma manutenção encontrada para "${searchTerm.trim()}".`
-                          : "Nenhuma manutenção registrada no período selecionado."
-                      }
-                    />
-                  ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-[13px] border-collapse">
-                        <thead>
-                          <tr className="border-b border-[var(--border)]">
-                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
-                              ID
-                            </th>
-                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
-                              Impressora
-                            </th>
-                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
-                              Tipo
-                            </th>
-                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
-                              Data
-                            </th>
-                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
-                              Descrição
-                            </th>
-                            {canManage && (
-                              <th className="text-right py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
-                                Ações
+          {!isInvalidDateRange &&
+            !isIncompleteDateRange &&
+            (isPreviewMode || !error) &&
+            (activeTab === "maintenance" ? (
+              <div
+                id="panel-maintenance"
+                role="tabpanel"
+                aria-label="Manutenções"
+                className="space-y-3"
+              >
+                <Card>
+                  <CardContent className="p-0">
+                    {filteredMaintenanceItems.length === 0 ? (
+                      <EmptyState
+                        message={
+                          hasActiveFilters
+                            ? "Nenhuma manutenção encontrada para os filtros aplicados."
+                            : "Nenhuma manutenção registrada no período."
+                        }
+                        description={
+                          hasActiveFilters
+                            ? "Ajuste a busca, a impressora ou o período selecionado."
+                            : canManage
+                              ? "Use o botão Nova manutenção para registrar a primeira ocorrência."
+                              : undefined
+                        }
+                        action={
+                          hasActiveFilters ? (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              onClick={handleClearFilters}
+                            >
+                              Limpar filtros
+                            </Button>
+                          ) : undefined
+                        }
+                      />
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-[13px] border-collapse">
+                          <thead>
+                            <tr className="border-b border-[var(--border)]">
+                              <th className="text-left py-2.5 pl-5 pr-3 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
+                                Impressora
                               </th>
-                            )}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {filteredMaintenanceItems.map((item) => {
-                            const printerName =
-                              printerById.get(item.printer_id)?.name ??
-                              `Impressora #${item.printer_id}`;
-
-                            return (
-                              <tr
-                                key={item.id}
-                                className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
-                              >
-                                <td className="py-3 px-4 font-mono text-xs text-[var(--text-muted)] tabular-nums">
-                                  {item.id}
-                                </td>
-                                <td className="py-3 px-4 font-medium text-[var(--text-primary)]">
-                                  {printerName}
-                                </td>
-                                <td className="py-3 px-4">
-                                  <Badge tone={getMaintenanceTypeTone(item.event_type)} dot>
-                                    {item.event_type}
-                                  </Badge>
-                                </td>
-                                <td className="py-3 px-4 text-[var(--text-secondary)] tabular-nums">
-                                  {formatDate(item.date)}
-                                </td>
-                                <td className="py-3 px-4 text-[var(--text-secondary)]">
-                                  {item.description?.trim() || "—"}
-                                </td>
-                                {canManage && (
-                                  <td className="py-3 px-4">
-                                    <div className="flex items-center justify-end gap-1">
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon-sm"
-                                        aria-label={`Editar manutenção ${item.id} de ${printerName}`}
-                                        onClick={() => openEditMaintenanceModal(item)}
-                                      >
-                                        <Pencil className="w-3.5 h-3.5" />
-                                      </Button>
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon-sm"
-                                        aria-label={`Excluir manutenção ${item.id} de ${printerName}`}
-                                        onClick={() => openDeleteMaintenanceModal(item)}
-                                      >
-                                        <Trash2 className="w-3.5 h-3.5 text-[var(--status-danger)]" />
-                                      </Button>
-                                    </div>
-                                  </td>
-                                )}
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-
-              {!isPreviewMode && maintenanceTotal > maintenanceItems.length && (
-                <p className="text-xs text-[var(--text-muted)] tabular-nums">
-                  Exibindo {maintenanceItems.length} de {maintenanceTotal} registros no período selecionado.
-                </p>
-              )}
-            </div>
-          ) : (
-            <div
-              id="panel-trash"
-              role="tabpanel"
-              aria-labelledby="tab-trash"
-              className="space-y-3"
-            >
-              <Card>
-                <CardContent className="p-0">
-                  {filteredTrashItems.length === 0 ? (
-                    <EmptyState
-                      message={
-                        searchTerm.trim()
-                          ? `Nenhuma limpeza encontrada para "${searchTerm.trim()}".`
-                          : "Nenhuma limpeza de lixeira registrada no período selecionado."
-                      }
-                    />
-                  ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-[13px] border-collapse">
-                        <thead>
-                          <tr className="border-b border-[var(--border)]">
-                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
-                              ID
-                            </th>
-                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
-                              Impressora
-                            </th>
-                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
-                              Data
-                            </th>
-                            <th className="text-left py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
-                              Descrição
-                            </th>
-                            {canManage && (
-                              <th className="text-right py-2.5 px-4 text-xs font-medium text-[var(--text-muted)]">
-                                Ações
+                              <th className="text-left py-2.5 px-3 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
+                                Tipo / Descrição
                               </th>
-                            )}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {filteredTrashItems.map((item) => {
-                            const printerName =
-                              printerById.get(item.printer_id)?.name ??
-                              `Impressora #${item.printer_id}`;
-
-                            return (
-                              <tr
-                                key={item.id}
-                                className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
-                              >
-                                <td className="py-3 px-4 font-mono text-xs text-[var(--text-muted)] tabular-nums">
-                                  {item.id}
-                                </td>
-                                <td className="py-3 px-4 font-medium text-[var(--text-primary)]">
-                                  {printerName}
-                                </td>
-                                <td className="py-3 px-4 text-[var(--text-secondary)] tabular-nums">
-                                  {formatDate(item.date)}
-                                </td>
-                                <td className="py-3 px-4 text-[var(--text-secondary)]">
-                                  {item.description?.trim() || "—"}
-                                </td>
-                                {canManage && (
-                                  <td className="py-3 px-4">
-                                    <div className="flex items-center justify-end gap-1">
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon-sm"
-                                        aria-label={`Editar limpeza ${item.id} de ${printerName}`}
-                                        onClick={() => openEditTrashModal(item)}
-                                      >
-                                        <Pencil className="w-3.5 h-3.5" />
-                                      </Button>
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon-sm"
-                                        aria-label={`Excluir limpeza ${item.id} de ${printerName}`}
-                                        onClick={() => openDeleteTrashModal(item)}
-                                      >
-                                        <Trash2 className="w-3.5 h-3.5 text-[var(--status-danger)]" />
-                                      </Button>
-                                    </div>
-                                  </td>
+                              <th
+                                className={cn(
+                                  "text-left py-2.5 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap w-32",
+                                  canManage ? "px-3" : "pl-3 pr-5"
                                 )}
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
+                              >
+                                Data
+                              </th>
+                              {canManage && (
+                                <th className="text-right py-2.5 pl-3 pr-5 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap w-24">
+                                  Ações
+                                </th>
+                              )}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filteredMaintenanceItems.map((item) => {
+                              const printer = printerById.get(item.printer_id);
+                              const printerName = printer?.name ?? `Impressora #${item.printer_id}`;
+                              const departmentName = printer?.department_id?.name;
 
-              {!isPreviewMode && trashTotal > trashItems.length && (
-                <p className="text-xs text-[var(--text-muted)] tabular-nums">
-                  Exibindo {trashItems.length} de {trashTotal} registros no período selecionado.
-                </p>
-              )}
-            </div>
-          ))}
+                              return (
+                                <tr
+                                  key={item.id}
+                                  className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
+                                >
+                                  <td className="py-2.5 pl-5 pr-3 align-middle">
+                                    <div className="font-medium text-[var(--text-primary)]">
+                                      {printerName}
+                                    </div>
+                                    {departmentName && (
+                                      <div className="text-xs text-[var(--text-muted)]">
+                                        {departmentName}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="py-2.5 px-3 align-middle">
+                                    <div className="font-medium text-[var(--text-primary)]">
+                                      {item.event_type}
+                                    </div>
+                                    {item.description?.trim() && (
+                                      <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                                        {item.description.trim()}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td
+                                    className={cn(
+                                      "py-2.5 align-middle text-[var(--text-secondary)] tabular-nums whitespace-nowrap",
+                                      canManage ? "px-3" : "pl-3 pr-5"
+                                    )}
+                                  >
+                                    {formatDate(item.date)}
+                                  </td>
+                                  {canManage && (
+                                    <td className="py-2.5 pl-3 pr-5 align-middle">
+                                      <div className="flex items-center justify-end gap-1">
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="icon-sm"
+                                          className="size-8"
+                                          aria-label={`Editar manutenção de ${printerName} em ${formatDate(item.date)}`}
+                                          title="Editar"
+                                          onClick={() => openEditMaintenanceModal(item)}
+                                        >
+                                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                        </Button>
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="icon-sm"
+                                          className="size-8 hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+                                          aria-label={`Excluir manutenção de ${printerName} em ${formatDate(item.date)}`}
+                                          title="Excluir"
+                                          onClick={() => openDeleteMaintenanceModal(item)}
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                        </Button>
+                                      </div>
+                                    </td>
+                                  )}
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+
+                {!isPreviewMode && maintenanceTotal > maintenanceItems.length && (
+                  <p className="text-xs text-[var(--text-muted)] tabular-nums">
+                    Exibindo {maintenanceItems.length} de {maintenanceTotal} registros no período selecionado.
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div
+                id="panel-trash"
+                role="tabpanel"
+                aria-label="Limpeza de Lixeira"
+                className="space-y-3"
+              >
+                <Card>
+                  <CardContent className="p-0">
+                    {filteredTrashItems.length === 0 ? (
+                      <EmptyState
+                        message={
+                          hasActiveFilters
+                            ? "Nenhuma limpeza encontrada para os filtros aplicados."
+                            : "Nenhuma limpeza de lixeira registrada no período."
+                        }
+                        description={
+                          hasActiveFilters
+                            ? "Ajuste a busca, a impressora ou o período selecionado."
+                            : canManage
+                              ? "Use o botão Nova limpeza para registrar a primeira ocorrência."
+                              : undefined
+                        }
+                        action={
+                          hasActiveFilters ? (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              onClick={handleClearFilters}
+                            >
+                              Limpar filtros
+                            </Button>
+                          ) : undefined
+                        }
+                      />
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-[13px] border-collapse">
+                          <thead>
+                            <tr className="border-b border-[var(--border)]">
+                              <th className="text-left py-2.5 pl-5 pr-3 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
+                                Impressora
+                              </th>
+                              <th className="text-left py-2.5 px-3 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
+                                Tipo / Descrição
+                              </th>
+                              <th
+                                className={cn(
+                                  "text-left py-2.5 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap w-32",
+                                  canManage ? "px-3" : "pl-3 pr-5"
+                                )}
+                              >
+                                Data
+                              </th>
+                              {canManage && (
+                                <th className="text-right py-2.5 pl-3 pr-5 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap w-24">
+                                  Ações
+                                </th>
+                              )}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filteredTrashItems.map((item) => {
+                              const printer = printerById.get(item.printer_id);
+                              const printerName = printer?.name ?? `Impressora #${item.printer_id}`;
+                              const departmentName = printer?.department_id?.name;
+
+                              return (
+                                <tr
+                                  key={item.id}
+                                  className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
+                                >
+                                  <td className="py-2.5 pl-5 pr-3 align-middle">
+                                    <div className="font-medium text-[var(--text-primary)]">
+                                      {printerName}
+                                    </div>
+                                    {departmentName && (
+                                      <div className="text-xs text-[var(--text-muted)]">
+                                        {departmentName}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="py-2.5 px-3 align-middle">
+                                    <div className="font-medium text-[var(--text-primary)]">
+                                      Limpeza de lixeira
+                                    </div>
+                                    {item.description?.trim() && (
+                                      <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                                        {item.description.trim()}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td
+                                    className={cn(
+                                      "py-2.5 align-middle text-[var(--text-secondary)] tabular-nums whitespace-nowrap",
+                                      canManage ? "px-3" : "pl-3 pr-5"
+                                    )}
+                                  >
+                                    {formatDate(item.date)}
+                                  </td>
+                                  {canManage && (
+                                    <td className="py-2.5 pl-3 pr-5 align-middle">
+                                      <div className="flex items-center justify-end gap-1">
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="icon-sm"
+                                          className="size-8"
+                                          aria-label={`Editar limpeza de ${printerName} em ${formatDate(item.date)}`}
+                                          title="Editar"
+                                          onClick={() => openEditTrashModal(item)}
+                                        >
+                                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                        </Button>
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="icon-sm"
+                                          className="size-8 hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+                                          aria-label={`Excluir limpeza de ${printerName} em ${formatDate(item.date)}`}
+                                          title="Excluir"
+                                          onClick={() => openDeleteTrashModal(item)}
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                        </Button>
+                                      </div>
+                                    </td>
+                                  )}
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+
+                {!isPreviewMode && trashTotal > trashItems.length && (
+                  <p className="text-xs text-[var(--text-muted)] tabular-nums">
+                    Exibindo {trashItems.length} de {trashTotal} registros no período selecionado.
+                  </p>
+                )}
+              </div>
+            ))}
         </>
       )}
 
@@ -1409,7 +1443,7 @@ export function ManutencoesPage() {
         <ModalDialog
           titleId="delete-maintenance-modal-title"
           title="Excluir manutenção"
-          description={`Tem certeza que deseja excluir o registro de manutenção #${deletingMaintenance.id} (${printerById.get(deletingMaintenance.printer_id)?.name ?? `Impressora #${deletingMaintenance.printer_id}`} em ${formatDate(deletingMaintenance.date)})? Esta ação não pode ser desfeita.`}
+          description={`Tem certeza que deseja excluir o registro de manutenção (${printerById.get(deletingMaintenance.printer_id)?.name ?? `Impressora #${deletingMaintenance.printer_id}`} em ${formatDate(deletingMaintenance.date)})? Esta ação não pode ser desfeita.`}
           disabled={deleteMaintenanceSubmitting}
           onClose={closeDeleteMaintenanceModal}
         >
@@ -1447,7 +1481,7 @@ export function ManutencoesPage() {
       {trashModalOpen && (
         <ModalDialog
           titleId="trash-modal-title"
-          title={editingTrash ? "Editar limpeza de lixeira" : "Registrar limpeza"}
+          title={editingTrash ? "Editar limpeza de lixeira" : "Nova limpeza"}
           description="Informe a data e a impressora em que o reservatório de resíduos foi limpo."
           disabled={trashSubmitting}
           onClose={closeTrashModal}
@@ -1563,7 +1597,7 @@ export function ManutencoesPage() {
         <ModalDialog
           titleId="delete-trash-modal-title"
           title="Excluir registro de limpeza"
-          description={`Tem certeza que deseja excluir o registro de limpeza #${deletingTrash.id} (${printerById.get(deletingTrash.printer_id)?.name ?? `Impressora #${deletingTrash.printer_id}`} em ${formatDate(deletingTrash.date)})? Esta ação não pode ser desfeita.`}
+          description={`Tem certeza que deseja excluir o registro de limpeza (${printerById.get(deletingTrash.printer_id)?.name ?? `Impressora #${deletingTrash.printer_id}`} em ${formatDate(deletingTrash.date)})? Esta ação não pode ser desfeita.`}
           disabled={deleteTrashSubmitting}
           onClose={closeDeleteTrashModal}
         >

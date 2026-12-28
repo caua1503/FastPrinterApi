@@ -15,28 +15,51 @@ interface KpiCardProps {
   value: number | string;
   tone?: StatusTone;
   subtext?: string;
+  footer?: React.ReactNode;
+  onClick?: () => void;
   className?: string;
 }
 
-export function KpiCard({ label, value, tone, subtext, className }: KpiCardProps) {
-  return (
-    <div
-      className={cn(
-        "bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-5 text-left",
-        className
-      )}
-    >
+export function KpiCard({
+  label,
+  value,
+  tone,
+  subtext,
+  footer,
+  onClick,
+  className,
+}: KpiCardProps) {
+  const baseClassName = cn(
+    "bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl px-[18px] py-4 text-left w-full",
+    onClick &&
+      "t-press cursor-pointer hover:border-[var(--text-muted)]/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
+    className
+  );
+
+  const content = (
+    <>
       <div className="flex items-center gap-2 mb-2">
         {tone && <span className={cn("w-2 h-2 rounded-full shrink-0", dotByTone[tone])} />}
         <span className="text-xs font-medium text-[var(--text-secondary)]">{label}</span>
       </div>
       <div
         key={String(value)}
-        className="t-number-pop text-2xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]"
+        className="t-number-pop text-2xl font-semibold tracking-[-0.025em] leading-[1.15] tabular-nums text-[var(--text-primary)]"
       >
         {value}
       </div>
-      {subtext && <div className="text-xs text-[var(--text-muted)] mt-1">{subtext}</div>}
-    </div>
+      {subtext && <div className="text-xs text-[var(--text-muted)] mt-1 tabular-nums">{subtext}</div>}
+      {footer && <div className="mt-2.5">{footer}</div>}
+    </>
   );
+
+  if (onClick) {
+    return (
+      <button type="button" onClick={onClick} className={baseClassName}>
+        {content}
+      </button>
+    );
+  }
+
+  return <div className={baseClassName}>{content}</div>;
 }

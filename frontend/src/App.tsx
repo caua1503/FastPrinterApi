@@ -9,6 +9,7 @@ import {
 import { ThemeProvider } from "./context/ThemeContext";
 import { RouterProvider, LOGIN_PATH, getRouteByPath, useRouter } from "./context/RouterContext";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import { AlertsCountProvider } from "./context/AlertsCountContext";
 import { Sidebar } from "./components/layout/Sidebar";
 import { Topbar } from "./components/layout/Topbar";
 import { Card, CardContent } from "./components/ui/card";
@@ -160,7 +161,9 @@ export function App() {
     <ThemeProvider>
       <RouterProvider>
         <AuthProvider>
-          <AppShell />
+          <AlertsCountProvider>
+            <AppShell />
+          </AlertsCountProvider>
         </AuthProvider>
       </RouterProvider>
     </ThemeProvider>

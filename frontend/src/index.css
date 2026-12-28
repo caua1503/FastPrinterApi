@@ -25,6 +25,7 @@
   --status-danger: #dc2626;
   --status-danger-bg: rgba(220, 38, 38, 0.1);
   --status-danger-fg: #ffffff;
+  --shadow-popover: 0 10px 28px -6px rgba(0, 0, 0, 0.1), 0 2px 6px -1px rgba(0, 0, 0, 0.05);
 
   --t-duration-fast: 140ms;
   --t-duration-base: 220ms;
@@ -60,6 +61,7 @@
   --status-danger: #f87171;
   --status-danger-bg: rgba(248, 113, 113, 0.14);
   --status-danger-fg: #09090b;
+  --shadow-popover: 0 14px 32px -6px rgba(0, 0, 0, 0.48), 0 2px 8px -1px rgba(0, 0, 0, 0.3);
 
   color-scheme: dark;
 }
@@ -74,7 +76,7 @@
   --border-subtle: #1c1c1f;
   --text-primary: #fafafa;
   --text-secondary: #a1a1aa;
-  --text-muted: #94949e;
+  --text-muted: #71717a;
   --accent: #fafafa;
   --accent-fg: #09090b;
   --accent-foreground: var(--accent-fg);
@@ -88,6 +90,7 @@
   --status-danger: #f87171;
   --status-danger-bg: rgba(248, 113, 113, 0.14);
   --status-danger-fg: #09090b;
+  --shadow-popover: 0 16px 36px -6px rgba(0, 0, 0, 0.72), 0 2px 8px -1px rgba(0, 0, 0, 0.48);
 
   color-scheme: dark;
 }
@@ -161,6 +164,18 @@
   }
 }
 
+@keyframes t-focus-pulse {
+  0% {
+    box-shadow: 0 0 0 0 var(--status-warn);
+  }
+  40% {
+    box-shadow: 0 0 0 2px var(--status-warn);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
 @layer utilities {
   .t-panel-reveal {
     animation: t-panel-reveal var(--t-duration-base) var(--t-ease-out) both;
@@ -180,7 +195,12 @@
 
   .t-dropdown {
     transform-origin: top right;
+    box-shadow: var(--shadow-popover);
     animation: t-dropdown var(--t-duration-fast) var(--t-ease-out) both;
+  }
+
+  .t-focus-pulse {
+    animation: t-focus-pulse 850ms var(--t-ease-out);
   }
 
   .t-press {
@@ -210,6 +230,7 @@
   .t-number-pop,
   .t-icon-swap,
   .t-dropdown,
+  .t-focus-pulse,
   .t-press {
     animation-duration: 1ms !important;
     transition-duration: 1ms !important;

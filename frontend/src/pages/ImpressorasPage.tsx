@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { isPreviewMode } from "../config/env";
 import { useAuth } from "../context/AuthContext";
+import { useRouter } from "../context/RouterContext";
 import {
   initialDepartments,
   initialMaintenanceInfo,
@@ -25,6 +26,7 @@ import type {
   StatusItem,
   Supply,
 } from "../types";
+import { CopyableIp } from "../components/ui/CopyableText";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Badge, type StatusTone } from "../components/ui/StatusBadge";
 import { Button } from "../components/ui/button";
@@ -56,13 +58,16 @@ const STATUS_TONES: Record<string, StatusTone> = {
 const TEXTAREA_CLASSES =
   "w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors outline-none resize-y focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50";
 
-function getStatusTone(statusName: string): StatusTone {
-  const normalized = statusName
+function normalizeFilterText(value: string): string {
+  return value
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .trim()
     .toLowerCase();
-  return STATUS_TONES[normalized] ?? "neutral";
+}
+
+function getStatusTone(statusName: string): StatusTone {
+  return STATUS_TONES[normalizeFilterText(statusName)] ?? "neutral";
 }
 
 function formatDate(value: string): string {
@@ -154,7 +159,7 @@ function MaintenanceForecastCell({ date, percentage, variant }: MaintenanceForec
       : `Necessidade estimada de limpeza: ${rounded}%`;
 
   return (
-    <div className="flex items-center gap-2 tabular-nums">
+    <div className="flex items-center gap-1.5 tabular-nums whitespace-nowrap">
       <span className="text-[var(--text-primary)]">{formatDate(date)}</span>
       {hasPct && (
         <span className={cn("text-xs", pctTone)} title={pctTitle}>
@@ -653,6 +658,7 @@ function DeletePrinterModal({
 
 export function ImpressorasPage() {
   const { hasRole } = useAuth();
+  const { searchParams, navigateToPage } = useRouter();
   const canManage = hasRole("member");
 
   const [printers, setPrinters] = useState<PrinterApi[]>(() =>
@@ -681,6 +687,9 @@ export function ImpressorasPage() {
   const [departmentFilter, setDepartmentFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [supplyFilter, setSupplyFilter] = useState("");
+  const [attentionFilter, setAttentionFilter] = useState(
+    () => searchParams.get("atencao") === "1"
+  );
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingPrinter, setEditingPrinter] = useState<PrinterApi | null>(null);
@@ -784,6 +793,72 @@ export function ImpressorasPage() {
     void loadData(!hasLoaded);
   };
 
+  const prevSearchRef = useRef<string | null>(null);
+
+  const removeQueryParams = useCallback(
+    (keys: string[]) => {
+      const next = new URLSearchParams(searchParams);
+      let changed = false;
+      for (const key of keys) {
+        if (next.has(key)) {
+          next.delete(key);
+          changed = true;
+        }
+      }
+      if (!changed) return;
+      const query: Record<string, string> = {};
+      next.forEach((val, k) => {
+        query[k] = val;
+      });
+      navigateToPage("impressoras", { replace: true, query });
+    },
+    [searchParams, navigateToPage]
+  );
+
+  useEffect(() => {
+    const currentSearch = searchParams.toString();
+    const searchChanged = prevSearchRef.current !== null && prevSearchRef.current !== currentSearch;
+    prevSearchRef.current = currentSearch;
+
+    const atencaoParam = searchParams.get("atencao") === "1";
+    const statusParam = searchParams.get("status")?.trim() ?? "";
+    const departmentParam = searchParams.get("departamento")?.trim() ?? "";
+
+    setAttentionFilter(atencaoParam);
+
+    if (statusParam) {
+      const normalizedStatus = normalizeFilterText(statusParam);
+      const matchedStatus = statuses.find(
+        (st) =>
+          String(st.id) === statusParam ||
+          normalizeFilterText(st.status) === normalizedStatus
+      );
+      if (matchedStatus) {
+        setStatusFilter(String(matchedStatus.id));
+      } else if (/^\d+$/.test(statusParam)) {
+        setStatusFilter(statusParam);
+      }
+    } else if (searchChanged) {
+      setStatusFilter("");
+    }
+
+    if (departmentParam) {
+      const normalizedDept = normalizeFilterText(departmentParam);
+      const matchedDept = departments.find(
+        (dept) =>
+          String(dept.id) === departmentParam ||
+          normalizeFilterText(dept.name) === normalizedDept
+      );
+      if (matchedDept) {
+        setDepartmentFilter(String(matchedDept.id));
+      } else if (/^\d+$/.test(departmentParam)) {
+        setDepartmentFilter(departmentParam);
+      }
+    } else if (searchChanged) {
+      setDepartmentFilter("");
+    }
+  }, [searchParams, statuses, departments]);
+
   const maintenanceByPrinterId = useMemo(() => {
     const map = new Map<number, PrinterMaintenanceInfoItem>();
     for (const item of maintenanceInfo) {
@@ -797,10 +872,33 @@ export function ImpressorasPage() {
     const deptId = departmentFilter ? Number(departmentFilter) : null;
     const statusId = statusFilter ? Number(statusFilter) : null;
     const supplyId = supplyFilter ? Number(supplyFilter) : null;
+    const statusParam = searchParams.get("status")?.trim() ?? "";
+    const deptParam = searchParams.get("departamento")?.trim() ?? "";
 
     return printers.filter((printer) => {
-      if (deptId !== null && printer.department_id.id !== deptId) return false;
-      if (statusId !== null && printer.status_id.id !== statusId) return false;
+      if (deptId !== null) {
+        if (printer.department_id.id !== deptId) return false;
+      } else if (
+        deptParam &&
+        normalizeFilterText(printer.department_id.name) !== normalizeFilterText(deptParam)
+      ) {
+        return false;
+      }
+
+      if (statusId !== null) {
+        if (printer.status_id.id !== statusId) return false;
+      } else if (
+        statusParam &&
+        normalizeFilterText(printer.status_id.name) !== normalizeFilterText(statusParam)
+      ) {
+        return false;
+      }
+
+      if (attentionFilter) {
+        const tone = getStatusTone(printer.status_id.name);
+        if (tone !== "warn" && tone !== "danger") return false;
+      }
+
       if (supplyId !== null && printer.supply_id.id !== supplyId) return false;
       if (!term) return true;
 
@@ -813,7 +911,15 @@ export function ImpressorasPage() {
         printer.supply_id.name.toLowerCase().includes(term)
       );
     });
-  }, [printers, searchTerm, departmentFilter, statusFilter, supplyFilter]);
+  }, [
+    printers,
+    searchTerm,
+    departmentFilter,
+    statusFilter,
+    supplyFilter,
+    attentionFilter,
+    searchParams,
+  ]);
 
   function buildPrinterApiRecord(
     mutated: PrinterMutationResponse,
@@ -1014,8 +1120,17 @@ export function ImpressorasPage() {
 
   const isInitialLoading = !isPreviewMode && loading && !hasLoaded;
   const hasActiveFilters = Boolean(
-    searchTerm.trim() || departmentFilter || statusFilter || supplyFilter
+    searchTerm.trim() || departmentFilter || statusFilter || supplyFilter || attentionFilter
   );
+
+  const clearAllFilters = useCallback(() => {
+    setSearchTerm("");
+    setDepartmentFilter("");
+    setStatusFilter("");
+    setSupplyFilter("");
+    setAttentionFilter(false);
+    navigateToPage("impressoras", { replace: true });
+  }, [navigateToPage]);
 
   if (isInitialLoading) {
     return <PrintersSkeleton />;
@@ -1058,7 +1173,10 @@ export function ImpressorasPage() {
             <NativeSelect
               id="filter-department"
               value={departmentFilter}
-              onChange={(event) => setDepartmentFilter(event.target.value)}
+              onChange={(event) => {
+                setDepartmentFilter(event.target.value);
+                removeQueryParams(["departamento"]);
+              }}
             >
               <option value="">Todos</option>
               {departments.map((dept) => (
@@ -1079,7 +1197,13 @@ export function ImpressorasPage() {
             <NativeSelect
               id="filter-status"
               value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
+              onChange={(event) => {
+                setStatusFilter(event.target.value);
+                if (attentionFilter) {
+                  setAttentionFilter(false);
+                }
+                removeQueryParams(["status", "atencao"]);
+              }}
             >
               <option value="">Todos</option>
               {statuses.map((st) => (
@@ -1110,6 +1234,28 @@ export function ImpressorasPage() {
               ))}
             </NativeSelect>
           </div>
+
+          {attentionFilter && (
+            <button
+              type="button"
+              onClick={() => {
+                setAttentionFilter(false);
+                removeQueryParams(["atencao"]);
+              }}
+              aria-label="Remover filtro de atenção"
+              className="t-press inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-xs font-medium bg-[var(--status-warn-bg)] text-[var(--status-warn)] cursor-pointer hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+            >
+              <span>Atenção (Ruim / Crítico)</span>
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          )}
+
+          {hasActiveFilters && (
+            <Button type="button" variant="ghost" onClick={clearAllFilters} className="h-9">
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Limpar filtros</span>
+            </Button>
+          )}
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -1175,20 +1321,41 @@ export function ImpressorasPage() {
                     ? "Nenhuma impressora encontrada para os filtros aplicados."
                     : "Nenhuma impressora cadastrada."
                 }
+                action={
+                  hasActiveFilters ? (
+                    <Button type="button" variant="secondary" size="sm" onClick={clearAllFilters}>
+                      Limpar filtros
+                    </Button>
+                  ) : undefined
+                }
               />
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-[13px] border-collapse">
                   <thead>
                     <tr className="text-xs font-medium text-[var(--text-muted)] border-b border-[var(--border)]">
-                      <th className="text-left py-2.5 px-5 font-medium">Impressora</th>
-                      <th className="text-left py-2.5 px-3 font-medium">Departamento</th>
-                      <th className="text-left py-2.5 px-3 font-medium">Suprimento</th>
-                      <th className="text-left py-2.5 px-3 font-medium">Status</th>
-                      <th className="text-left py-2.5 px-3 font-medium">Próxima recarga</th>
-                      <th className="text-left py-2.5 px-3 font-medium">Próxima limpeza</th>
+                      <th className="text-left py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
+                        Impressora
+                      </th>
+                      <th className="text-left py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
+                        Departamento
+                      </th>
+                      <th className="text-left py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
+                        Suprimento
+                      </th>
+                      <th className="text-left py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
+                        Status
+                      </th>
+                      <th className="text-left py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
+                        Próxima recarga
+                      </th>
+                      <th className="text-left py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
+                        Próxima limpeza
+                      </th>
                       {canManage && (
-                        <th className="text-right py-2.5 px-5 font-medium w-28">Ações</th>
+                        <th className="text-right py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap w-28">
+                          Ações
+                        </th>
                       )}
                     </tr>
                   </thead>
@@ -1201,38 +1368,36 @@ export function ImpressorasPage() {
                           key={printer.id}
                           className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
                         >
-                          <td className="py-3 px-5">
-                            <div className="space-y-0.5">
-                              <div className="font-medium text-[var(--text-primary)]">
-                                {printer.name}
-                              </div>
-                              <div className="text-xs text-[var(--text-secondary)]">
+                          <td className="py-2.5 px-3 first:pl-5 last:pr-5">
+                            <div className="font-medium text-[var(--text-primary)] leading-[1.3]">
+                              {printer.name}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5 mt-[3px] text-xs text-[var(--text-muted)]">
+                              <span>
                                 {printer.brand} · {printer.model}
-                              </div>
-                              <div className="font-mono text-xs text-[var(--text-muted)] tabular-nums">
-                                {printer.ip}
-                              </div>
+                              </span>
+                              <CopyableIp ip={printer.ip} />
                             </div>
                           </td>
-                          <td className="py-3 px-3 text-[var(--text-secondary)]">
+                          <td className="py-2.5 px-3 first:pl-5 last:pr-5 text-[var(--text-secondary)]">
                             {printer.department_id.name}
                           </td>
-                          <td className="py-3 px-3 text-[var(--text-secondary)]">
+                          <td className="py-2.5 px-3 first:pl-5 last:pr-5 text-[var(--text-secondary)]">
                             {printer.supply_id.name}
                           </td>
-                          <td className="py-3 px-3">
+                          <td className="py-2.5 px-3 first:pl-5 last:pr-5">
                             <Badge tone={getStatusTone(printer.status_id.name)} dot>
                               {printer.status_id.name}
                             </Badge>
                           </td>
-                          <td className="py-3 px-3">
+                          <td className="py-2.5 px-3 first:pl-5 last:pr-5">
                             <MaintenanceForecastCell
                               date={info?.next_refill}
                               percentage={info?.refill_percentage}
                               variant="refill"
                             />
                           </td>
-                          <td className="py-3 px-3">
+                          <td className="py-2.5 px-3 first:pl-5 last:pr-5">
                             <MaintenanceForecastCell
                               date={info?.next_cleaning}
                               percentage={info?.cleaning_percentage}
@@ -1240,7 +1405,7 @@ export function ImpressorasPage() {
                             />
                           </td>
                           {canManage && (
-                            <td className="py-3 px-5">
+                            <td className="py-2.5 px-3 first:pl-5 last:pr-5">
                               <div className="flex items-center justify-end gap-1">
                                 <Button
                                   type="button"
