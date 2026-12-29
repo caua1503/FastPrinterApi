@@ -35,6 +35,8 @@ const ALERT_TYPE_SUGGESTIONS = [
   "troca_programada",
   "visita_pendente",
   "recarga_proxima",
+  "solicitacao_recarga",
+  "solicitacao_manutencao",
 ] as const;
 
 const ALERT_TONES: Record<string, StatusTone> = {
@@ -53,6 +55,8 @@ const ALERT_TONES: Record<string, StatusTone> = {
   troca_programada: "warn",
   visita_pendente: "warn",
   recarga_proxima: "warn",
+  solicitacao_recarga: "warn",
+  solicitacao_manutencao: "warn",
   bom: "info",
   info: "info",
   excelente: "ok",
@@ -69,6 +73,8 @@ const ALERT_LABELS: Record<string, string> = {
   troca_programada: "Troca programada",
   visita_pendente: "Visita pendente",
   recarga_proxima: "Recarga próxima",
+  solicitacao_recarga: "Solicitação de recarga",
+  solicitacao_manutencao: "Solicitação de manutenção",
   info: "Informativo",
   urgente: "Urgente",
   erro: "Erro",
@@ -256,6 +262,7 @@ function EditAlertModal({
             variant="primary"
             className="w-full sm:w-auto"
             disabled={submitting}
+            aria-busy={submitting}
           >
             {submitting ? "Salvando..." : "Salvar alterações"}
           </Button>
@@ -415,6 +422,7 @@ function DeleteAlertModal({
             variant="destructive"
             className="w-full sm:w-auto"
             disabled={deleting}
+            aria-busy={deleting}
             onClick={onConfirm}
           >
             {deleting ? "Excluindo..." : "Excluir"}
@@ -842,7 +850,7 @@ export function AlertasPage() {
   const showTruncatedNote = !isPreviewMode && totalAlerts > alerts.length;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 min-w-0">
       <UnderlineTabs
         ariaLabel="Filtrar alertas por severidade"
         value={severityTab}
@@ -872,6 +880,7 @@ export function AlertasPage() {
           </div>
 
           <NativeSelect
+            id="alert-printer-filter"
             value={printerFilter}
             onChange={(event) => setPrinterFilter(event.target.value)}
             aria-label="Filtrar por impressora"
@@ -912,13 +921,13 @@ export function AlertasPage() {
               })}
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto min-w-0">
               <Input
                 type="date"
                 value={timeStart}
                 onChange={(event) => setTimeStart(event.target.value)}
                 aria-label="Data inicial"
-                className="w-36 tabular-nums"
+                className="flex-1 min-w-[130px] sm:flex-initial sm:w-36 tabular-nums"
               />
               <span className="text-xs text-[var(--text-muted)]" aria-hidden="true">
                 até
@@ -928,7 +937,7 @@ export function AlertasPage() {
                 value={timeEnd}
                 onChange={(event) => setTimeEnd(event.target.value)}
                 aria-label="Data final"
-                className="w-36 tabular-nums"
+                className="flex-1 min-w-[130px] sm:flex-initial sm:w-36 tabular-nums"
               />
             </div>
           </div>
@@ -939,6 +948,7 @@ export function AlertasPage() {
             type="button"
             variant="secondary"
             size="sm"
+            className="h-9 sm:h-8 flex-1 sm:flex-initial"
             disabled={unacknowledgedVisibleIds.length === 0}
             onClick={() => acknowledgeMany(unacknowledgedVisibleIds)}
           >
@@ -949,8 +959,10 @@ export function AlertasPage() {
             type="button"
             variant="secondary"
             size="sm"
+            className="h-9 sm:h-8 flex-1 sm:flex-initial"
             onClick={handleRefresh}
             disabled={refreshing || isInitialLoading || hasMissingDates || hasInvertedRange}
+            aria-busy={refreshing}
           >
             <RefreshCw
               className={cn("w-3.5 h-3.5", refreshing && "animate-spin")}
@@ -1101,7 +1113,7 @@ export function AlertasPage() {
                                   query: { impressora: String(item.printer_id) },
                                 })
                               }
-                              className="t-press text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] px-1.5 py-1 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                              className="t-press text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] px-1.5 py-1.5 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
                             >
                               Ver impressora →
                             </button>
@@ -1122,7 +1134,7 @@ export function AlertasPage() {
                                   type="button"
                                   variant="ghost"
                                   size="icon-sm"
-                                  className="size-8"
+                                  className="size-9 sm:size-8"
                                   aria-label={`Editar alerta de ${printerName} em ${formatDate(item.date)}`}
                                   title="Editar"
                                   onClick={() => openEditModal(item)}
@@ -1133,7 +1145,7 @@ export function AlertasPage() {
                                   type="button"
                                   variant="ghost"
                                   size="icon-sm"
-                                  className="size-8 hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+                                  className="size-9 sm:size-8 hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
                                   aria-label={`Excluir alerta de ${printerName} em ${formatDate(item.date)}`}
                                   title="Excluir"
                                   onClick={() => openDeleteModal(item)}
@@ -1149,7 +1161,7 @@ export function AlertasPage() {
                   </CardContent>
 
                   {showTruncatedNote && (
-                    <div className="border-t border-[var(--border-subtle)] px-5 py-2.5 text-xs text-[var(--text-muted)] tabular-nums">
+                    <div className="border-t border-[var(--border-subtle)] px-4 sm:px-5 py-2.5 text-xs text-[var(--text-muted)] tabular-nums">
                       Exibindo {alerts.length} de {totalAlerts} alertas no período. Ajuste as
                       datas ou filtre por impressora para refinar a listagem.
                     </div>

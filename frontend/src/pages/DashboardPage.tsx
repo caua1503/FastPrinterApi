@@ -160,6 +160,8 @@ const ALERT_DOT_CLASSES: Record<string, string> = {
   troca_programada: "bg-[var(--status-warn)]",
   visita_pendente: "bg-[var(--status-warn)]",
   recarga_proxima: "bg-[var(--status-warn)]",
+  solicitacao_recarga: "bg-[var(--status-warn)]",
+  solicitacao_manutencao: "bg-[var(--status-warn)]",
   bom: "bg-[var(--status-info)]",
   info: "bg-[var(--status-info)]",
   excelente: "bg-[var(--status-ok)]",
@@ -176,6 +178,8 @@ const ALERT_DEFAULT_LABELS: Record<string, string> = {
   troca_programada: "Troca programada",
   visita_pendente: "Visita pendente",
   recarga_proxima: "Recarga próxima",
+  solicitacao_recarga: "Solicitação de recarga",
+  solicitacao_manutencao: "Solicitação de manutenção",
   info: "Registro informativo",
 };
 
@@ -559,10 +563,15 @@ export function DashboardPage({
   useEffect(() => {
     if (!registerMenuOpen) return;
 
+    const firstItem = registerMenuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]');
+    firstItem?.focus();
+
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setRegisterMenuOpen(false);
         registerTriggerRef.current?.focus();
+      } else if (event.key === "Tab") {
+        setRegisterMenuOpen(false);
       }
     };
 
@@ -582,6 +591,31 @@ export function DashboardPage({
       document.removeEventListener("mousedown", handleClickOutside);
     };
   }, [registerMenuOpen]);
+
+  const handleRegisterMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
+    );
+    if (items.length === 0) return;
+
+    const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+    let nextIndex: number | null = null;
+
+    if (event.key === "ArrowDown") {
+      nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % items.length;
+    } else if (event.key === "ArrowUp") {
+      nextIndex = currentIndex < 0 ? items.length - 1 : (currentIndex - 1 + items.length) % items.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = items.length - 1;
+    }
+
+    if (nextIndex !== null) {
+      event.preventDefault();
+      items[nextIndex]?.focus();
+    }
+  };
 
   const refreshVisits = useCallback(() => {
     if (isPreviewMode) {
@@ -1025,6 +1059,7 @@ export function DashboardPage({
             size="sm"
             onClick={handleRefresh}
             disabled={refreshing || isInitialLoading}
+            aria-busy={refreshing}
             className="w-full sm:w-auto"
           >
             <RefreshCw className={cn("w-3.5 h-3.5", refreshing && "animate-spin")} aria-hidden="true" />
@@ -1052,6 +1087,7 @@ export function DashboardPage({
                 <div
                   role="menu"
                   aria-label="Atalhos de registro"
+                  onKeyDown={handleRegisterMenuKeyDown}
                   className="t-dropdown absolute right-0 mt-1.5 w-56 max-w-[calc(100vw-1.5rem)] rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] p-1.5 shadow-sm z-30"
                 >
                   <button
@@ -1127,7 +1163,7 @@ export function DashboardPage({
       ) : (
         <>
           {!isPreviewMode && error && (
-            <Card>
+            <Card role="alert">
               <CardContent className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 py-4">
                 <div className="space-y-0.5">
                   <p className="text-sm font-medium text-[var(--text-primary)]">
@@ -1162,7 +1198,7 @@ export function DashboardPage({
                     {refillWarnings.map((warning) => (
                       <li
                         key={warning.printer_id}
-                        className="flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)]"
+                        className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-[var(--text-secondary)]"
                       >
                         <span className="min-w-0 truncate font-medium text-[var(--text-primary)]">
                           {warning.printer_name}
@@ -1276,7 +1312,7 @@ export function DashboardPage({
                               },
                             })
                           }
-                          className="t-press text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] px-1.5 py-1 rounded-md cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                          className="t-press inline-flex items-center min-h-8 sm:min-h-0 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] px-1.5 py-1 rounded-md cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
                         >
                           Ver todas →
                         </button>
@@ -1381,7 +1417,7 @@ export function DashboardPage({
                         <button
                           type="button"
                           onClick={() => navigateToPage("alertas")}
-                          className="t-press text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] px-1.5 py-1 rounded-md cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                          className="t-press inline-flex items-center min-h-8 sm:min-h-0 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] px-1.5 py-1 rounded-md cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
                         >
                           Ver todos →
                         </button>
@@ -1409,6 +1445,7 @@ export function DashboardPage({
                                     "w-2 h-2 rounded-full mt-1.5 shrink-0",
                                     alert.dotClass
                                   )}
+                                  aria-hidden="true"
                                 />
                                 <div className="min-w-0 text-[13px] leading-snug text-[var(--text-secondary)]">
                                   <strong className="font-medium text-[var(--text-primary)]">
@@ -1459,7 +1496,7 @@ export function DashboardPage({
                         <button
                           type="button"
                           onClick={() => navigateToPage("impressoras")}
-                          className="t-press text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] px-1.5 py-1 rounded-md cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                          className="t-press inline-flex items-center min-h-8 sm:min-h-0 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] px-1.5 py-1 rounded-md cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
                         >
                           Ver frota →
                         </button>
@@ -1513,9 +1550,11 @@ export function DashboardPage({
                                         variant="secondary"
                                         size="sm"
                                         disabled={resolvingVisitId === visit.id}
+                                        aria-busy={resolvingVisitId === visit.id}
+                                        aria-label={`Concluir visita de ${visit.printer_name}`}
                                         onClick={() => void handleResolveVisit(visit.id)}
                                       >
-                                        Concluir
+                                        {resolvingVisitId === visit.id ? "Concluindo..." : "Concluir"}
                                       </Button>
                                     )}
                                   </div>

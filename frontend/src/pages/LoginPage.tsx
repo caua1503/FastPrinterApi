@@ -7,12 +7,13 @@ import { Input } from "../components/ui/input";
 import { Badge } from "../components/ui/StatusBadge";
 import { ThemeSwitcher } from "../components/ui/ThemeSwitcher";
 import { useAuth } from "../context/AuthContext";
-import { useRouter } from "../context/RouterContext";
+import { sanitizeInternalRedirect, useRouter } from "../context/RouterContext";
 import { ApiError } from "../services/api";
 
 export function LoginPage() {
   const { login, isPreview } = useAuth();
-  const { navigate } = useRouter();
+  const { navigate, searchParams } = useRouter();
+  const redirectTarget = sanitizeInternalRedirect(searchParams.get("redirect"));
 
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -36,7 +37,7 @@ export function LoginPage() {
     try {
       const authUser = await login(trimmedUsername, password, remember);
       if (!authUser.first_access) {
-        navigate("/", { replace: true });
+        navigate(redirectTarget ?? "/", { replace: true });
       }
     } catch (err) {
       setError(
@@ -50,7 +51,7 @@ export function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen min-h-dvh overflow-x-clip flex flex-col items-center justify-center bg-[var(--bg-canvas)] text-[var(--text-primary)] px-4 py-6">
+    <div className="min-h-screen min-h-dvh overflow-x-clip flex flex-col items-center justify-center bg-[var(--bg-canvas)] text-[var(--text-primary)] px-4 pt-16 pb-6 sm:py-6">
       <div className="fixed top-4 right-4 sm:top-5 sm:right-5 z-10">
         <ThemeSwitcher />
       </div>
@@ -168,7 +169,13 @@ export function LoginPage() {
                 </label>
               </div>
 
-              <Button type="submit" variant="primary" disabled={isSubmitting} className="w-full">
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={isSubmitting}
+                aria-busy={isSubmitting}
+                className="w-full"
+              >
                 {isSubmitting ? "Entrando..." : "Entrar"}
               </Button>
             </form>

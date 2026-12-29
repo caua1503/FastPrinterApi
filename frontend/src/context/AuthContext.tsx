@@ -14,7 +14,7 @@ import {
   setUnauthorizedHandler,
 } from "../services/api";
 import type { AuthUser, UserMeResponse, UserRole } from "../types";
-import { LOGIN_PATH, useRouter } from "./RouterContext";
+import { getPublicPrinterToken, LOGIN_PATH, useRouter } from "./RouterContext";
 
 const ROLE_LEVEL: Record<UserRole, number> = {
   guest: 0,
@@ -113,7 +113,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const handleUnauthorized = useCallback(() => {
     authVersionRef.current += 1;
     setUser(null);
-    navigate(LOGIN_PATH, { replace: true });
+    if (!getPublicPrinterToken(window.location.pathname)) {
+      navigate(LOGIN_PATH, { replace: true });
+    }
   }, [navigate]);
 
   useEffect(() => {
