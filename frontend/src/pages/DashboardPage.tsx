@@ -7,6 +7,7 @@ import {
   Plus,
   Printer as PrinterIcon,
   RefreshCw,
+  Trash2,
   Wrench,
 } from "lucide-react";
 import { isPreviewMode } from "../config/env";
@@ -62,7 +63,12 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { KpiCard } from "../components/ui/KpiCard";
 import { Badge, type StatusTone } from "../components/ui/StatusBadge";
 import { UnderlineTabs, type TabItem } from "../components/ui/Tabs";
-import { VisitFormModal } from "../components/visits/VisitFormModal";
+import {
+  MaintenanceServiceModal,
+  RefillServiceModal,
+  TrashServiceModal,
+  VisitServiceModal,
+} from "../components/services/ServiceModals";
 
 interface DashboardPageProps {
   printers?: Printer[];
@@ -108,11 +114,11 @@ const ACTIVITY_TABS: TabItem<ActivityTab>[] = [
 
 const HEALTH_TABS: TabItem<HealthTab>[] = [
   { value: "departments", label: "Saúde por departamento" },
-  { value: "supplies", label: "Insumos" },
+  { value: "supplies", label: "Suprimentos" },
 ];
 
 const FORECAST_BASE_TABS: TabItem<ForecastTab>[] = [
-  { value: "manual", label: "Agenda manual" },
+  { value: "manual", label: "Visitas técnicas" },
   { value: "forecasts", label: "Previsões" },
 ];
 
@@ -392,7 +398,9 @@ export function DashboardPage({
   const [healthTab, setHealthTab] = useState<HealthTab>("departments");
   const [forecastPulse, setForecastPulse] = useState(false);
   const [forecastTab, setForecastTab] = useState<ForecastTab>("manual");
-  const [visitModalOpen, setVisitModalOpen] = useState(false);
+  const [activeServiceModal, setActiveServiceModal] = useState<
+    "refill" | "trash" | "maintenance" | "visit" | null
+  >(null);
   const [resolvingVisitId, setResolvingVisitId] = useState<number | null>(null);
   const [visitActionError, setVisitActionError] = useState<string | null>(null);
   const [previewVisitData, setPreviewVisitData] = useState(() =>
@@ -584,8 +592,8 @@ export function DashboardPage({
     void refreshAlertsCount();
   }, [loadDashboard, refreshAlertsCount]);
 
-  const handleVisitSaved = () => {
-    setVisitModalOpen(false);
+  const handleServiceSaved = () => {
+    setActiveServiceModal(null);
     refreshVisits();
   };
 
@@ -1044,32 +1052,57 @@ export function DashboardPage({
                 <div
                   role="menu"
                   aria-label="Atalhos de registro"
-                  className="t-dropdown absolute right-0 mt-1.5 w-48 max-w-[calc(100vw-1.5rem)] rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] p-1.5 shadow-sm z-30"
+                  className="t-dropdown absolute right-0 mt-1.5 w-56 max-w-[calc(100vw-1.5rem)] rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] p-1.5 shadow-sm z-30"
                 >
                   <button
                     type="button"
                     role="menuitem"
                     onClick={() => {
                       setRegisterMenuOpen(false);
-                      navigateToPage("recargas");
+                      setActiveServiceModal("refill");
                     }}
                     className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
                   >
-                    <Droplets className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Recarga</span>
+                    <Droplets className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">Recarga / Troca de insumo</span>
                   </button>
                   <button
                     type="button"
                     role="menuitem"
                     onClick={() => {
                       setRegisterMenuOpen(false);
-                      navigateToPage("manutencoes");
+                      setActiveServiceModal("trash");
                     }}
                     className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
                   >
-                    <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Manutenção</span>
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">Limpeza de lixeira</span>
                   </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setRegisterMenuOpen(false);
+                      setActiveServiceModal("maintenance");
+                    }}
+                    className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                  >
+                    <Wrench className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">Manutenção</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setRegisterMenuOpen(false);
+                      setActiveServiceModal("visit");
+                    }}
+                    className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                  >
+                    <ClipboardCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">Visita técnica</span>
+                  </button>
+                  <div className="my-1 border-t border-[var(--border-subtle)]" aria-hidden="true" />
                   <button
                     type="button"
                     role="menuitem"
@@ -1079,20 +1112,8 @@ export function DashboardPage({
                     }}
                     className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
                   >
-                    <PrinterIcon className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Nova impressora</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setRegisterMenuOpen(false);
-                      setVisitModalOpen(true);
-                    }}
-                    className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
-                  >
-                    <ClipboardCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Visita</span>
+                    <PrinterIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">Nova impressora</span>
                   </button>
                 </div>
               )}
@@ -1135,7 +1156,7 @@ export function DashboardPage({
                 >
                   <p className="text-[13px] font-medium text-[var(--status-warn)]">
                     {refillWarnings.length} impressora{refillWarnings.length === 1 ? "" : "s"}{" "}
-                    provavelmente próxima{refillWarnings.length === 1 ? "" : "s"} do fim do insumo — verifique
+                    provavelmente próxima{refillWarnings.length === 1 ? "" : "s"} do fim do suprimento — verifique
                   </p>
                   <ul className="space-y-1.5">
                     {refillWarnings.map((warning) => (
@@ -1225,7 +1246,11 @@ export function DashboardPage({
                   value={monthlyRefillsValue}
                   tone="info"
                   subtext={monthlyRefillsSubtext}
-                  onClick={canRegister ? () => navigateToPage("recargas") : undefined}
+                  onClick={
+                    canRegister
+                      ? () => navigateToPage("servicos", { query: { tab: "recargas" } })
+                      : undefined
+                  }
                 />
               </div>
 
@@ -1245,9 +1270,11 @@ export function DashboardPage({
                         <button
                           type="button"
                           onClick={() =>
-                            navigateToPage(
-                              activityTab === "refills" ? "recargas" : "manutencoes"
-                            )
+                            navigateToPage("servicos", {
+                              query: {
+                                tab: activityTab === "refills" ? "recargas" : "manutencoes",
+                              },
+                            })
                           }
                           className="t-press text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] px-1.5 py-1 rounded-md cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
                         >
@@ -1303,7 +1330,7 @@ export function DashboardPage({
                                   Data
                                 </th>
                                 <th className="text-right py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap">
-                                  {activityTab === "refills" ? "Insumo" : "Tipo"}
+                                  {activityTab === "refills" ? "Suprimento" : "Tipo"}
                                 </th>
                               </tr>
                             </thead>
@@ -1423,19 +1450,21 @@ export function DashboardPage({
                       items={forecastTabs}
                       value={forecastTab}
                       onChange={setForecastTab}
-                      ariaLabel="Agenda manual ou previsões"
+                      ariaLabel="Visitas técnicas ou previsões"
                       size="sm"
                       className="border-b-0 min-w-0 flex-1"
                     />
-                    <CardAction>
-                      <button
-                        type="button"
-                        onClick={() => navigateToPage("impressoras")}
-                        className="t-press text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] px-1.5 py-1 rounded-md cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
-                      >
-                        Ver frota →
-                      </button>
-                    </CardAction>
+                    {canRegister && (
+                      <CardAction>
+                        <button
+                          type="button"
+                          onClick={() => navigateToPage("impressoras")}
+                          className="t-press text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] px-1.5 py-1 rounded-md cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                        >
+                          Ver frota →
+                        </button>
+                      </CardAction>
+                    )}
                   </CardHeader>
                   <CardContent
                     className={
@@ -1508,13 +1537,8 @@ export function DashboardPage({
                                 ? "bg-[var(--status-warn)]"
                                 : "bg-[var(--status-ok)]";
 
-                          return (
-                            <button
-                              key={item.printerId}
-                              type="button"
-                              onClick={() => navigateToPage("impressoras")}
-                              className="t-press w-full flex flex-col items-stretch sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 py-3 first:pt-0 last:pb-0 text-left cursor-pointer hover:bg-[var(--bg-hover)]/60 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
-                            >
+                          const forecastRowContent = (
+                            <>
                               <div className="min-w-0">
                                 <div className="text-[13px] font-medium leading-[1.3] text-[var(--text-primary)] truncate">
                                   {item.printerName}
@@ -1547,6 +1571,32 @@ export function DashboardPage({
                                   <Badge tone={item.deadlineTone}>{item.deadlineLabel}</Badge>
                                 )}
                               </div>
+                            </>
+                          );
+
+                          if (!canRegister) {
+                            return (
+                              <div
+                                key={item.printerId}
+                                className="w-full flex flex-col items-stretch sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 py-3 first:pt-0 last:pb-0 text-left"
+                              >
+                                {forecastRowContent}
+                              </div>
+                            );
+                          }
+
+                          return (
+                            <button
+                              key={item.printerId}
+                              type="button"
+                              onClick={() =>
+                                navigateToPage("impressoras", {
+                                  query: { impressora: String(item.printerId) },
+                                })
+                              }
+                              className="t-press w-full flex flex-col items-stretch sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 py-3 first:pt-0 last:pb-0 text-left cursor-pointer hover:bg-[var(--bg-hover)]/60 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                            >
+                              {forecastRowContent}
                             </button>
                           );
                         })}
@@ -1561,7 +1611,7 @@ export function DashboardPage({
                       items={HEALTH_TABS}
                       value={healthTab}
                       onChange={setHealthTab}
-                      ariaLabel="Visão de saúde por departamento ou insumo"
+                      ariaLabel="Visão de saúde por departamento ou suprimento"
                       size="sm"
                       className="border-b-0 min-w-0 flex-1"
                     />
@@ -1591,17 +1641,8 @@ export function DashboardPage({
                             const statusSummary =
                               summaryParts.length > 0 ? summaryParts.join(" · ") : "OK";
 
-                            return (
-                              <button
-                                key={dept.id}
-                                type="button"
-                                onClick={() =>
-                                  navigateToPage("impressoras", {
-                                    query: { departamento: String(dept.id) },
-                                  })
-                                }
-                                className="t-press w-full text-left hover:bg-[var(--bg-hover)] rounded-lg p-2 -mx-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
-                              >
+                            const deptContent = (
+                              <>
                                 <div className="flex items-center justify-between gap-3 text-[13px] mb-1.5 min-w-0">
                                   <span className="font-medium text-[var(--text-primary)] truncate">
                                     {dept.name}{" "}
@@ -1642,6 +1683,29 @@ export function DashboardPage({
                                     />
                                   )}
                                 </div>
+                              </>
+                            );
+
+                            if (!canRegister) {
+                              return (
+                                <div key={dept.id} className="w-full text-left p-2 -mx-2">
+                                  {deptContent}
+                                </div>
+                              );
+                            }
+
+                            return (
+                              <button
+                                key={dept.id}
+                                type="button"
+                                onClick={() =>
+                                  navigateToPage("impressoras", {
+                                    query: { departamento: String(dept.id) },
+                                  })
+                                }
+                                className="t-press w-full text-left hover:bg-[var(--bg-hover)] rounded-lg p-2 -mx-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                              >
+                                {deptContent}
                               </button>
                             );
                           })}
@@ -1692,12 +1756,34 @@ export function DashboardPage({
         </>
       )}
 
-      {canRegister && visitModalOpen && (
-        <VisitFormModal
-          printers={apiPrinters}
-          onClose={() => setVisitModalOpen(false)}
-          onSaved={handleVisitSaved}
-        />
+      {canRegister && (
+        <>
+          <RefillServiceModal
+            isOpen={activeServiceModal === "refill"}
+            onClose={() => setActiveServiceModal(null)}
+            printers={apiPrinters}
+            supplies={supplies}
+            onSuccess={handleServiceSaved}
+          />
+          <TrashServiceModal
+            isOpen={activeServiceModal === "trash"}
+            onClose={() => setActiveServiceModal(null)}
+            printers={apiPrinters}
+            onSuccess={handleServiceSaved}
+          />
+          <MaintenanceServiceModal
+            isOpen={activeServiceModal === "maintenance"}
+            onClose={() => setActiveServiceModal(null)}
+            printers={apiPrinters}
+            onSuccess={handleServiceSaved}
+          />
+          <VisitServiceModal
+            isOpen={activeServiceModal === "visit"}
+            onClose={() => setActiveServiceModal(null)}
+            printers={apiPrinters}
+            onSuccess={handleServiceSaved}
+          />
+        </>
       )}
     </div>
   );

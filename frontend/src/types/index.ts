@@ -41,11 +41,10 @@ export interface Alerta {
 export type PageKey =
   | "dashboard"
   | "impressoras"
+  | "servicos"
+  | "alertas"
   | "departamentos"
   | "suprimentos"
-  | "manutencoes"
-  | "recargas"
-  | "alertas"
   | "relatorios"
   | "configuracoes";
 

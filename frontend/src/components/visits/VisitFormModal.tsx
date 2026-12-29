@@ -133,11 +133,11 @@ export function VisitFormModal({
     <Modal
       onClose={onClose}
       closeDisabled={submitting}
-      title={isEditing ? "Editar visita" : "Registrar visita"}
+      title={isEditing ? "Editar visita técnica" : "Registrar visita técnica"}
       description={
         isEditing
-          ? "Atualize os dados da visita selecionada."
-          : "Registre o estado do insumo e, se necessário, agende o retorno."
+          ? "Atualize os dados da visita técnica selecionada."
+          : "Registre o estado do suprimento e, se necessário, agende o retorno."
       }
       footer={
         <>
@@ -219,7 +219,7 @@ export function VisitFormModal({
 
         <div className="space-y-1.5">
           <span id="visit-level-label" className={FIELD_LABEL_CLASSES}>
-            Estado do insumo
+            Estado do suprimento
           </span>
           <div
             role="group"
@@ -347,7 +347,7 @@ export function VisitFormModal({
             id="visit-notes"
             rows={3}
             disabled={submitting}
-            placeholder="Observação opcional sobre a visita"
+            placeholder="Opcional: observações sobre a visita técnica"
             value={notes}
             onChange={(event) => setNotes(event.target.value)}
             className="w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-base sm:text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors outline-none resize-y focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"

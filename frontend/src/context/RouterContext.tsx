@@ -1,36 +1,42 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { PageKey, UserRole } from "../types";
 
+export type RouteSection = "Operação" | "Cadastros" | "Análise" | "Sistema";
+
 export interface RouteConfig {
   path: string;
   page: PageKey;
   label: string;
   title: string;
   minRole: UserRole;
+  section: RouteSection;
 }
 
 export const LOGIN_PATH = "/login";
 
+export const LEGACY_REDIRECTS: Record<string, string> = {
+  "/recargas": "/servicos?tab=recargas",
+  "/manutencoes": "/servicos?tab=manutencoes",
+};
+
 export const APP_ROUTES: RouteConfig[] = [
-  { path: "/", page: "dashboard", label: "Dashboard", title: "Visão geral", minRole: "guest" },
-  { path: "/impressoras", page: "impressoras", label: "Impressoras", title: "Impressoras", minRole: "member" },
-  { path: "/departamentos", page: "departamentos", label: "Departamentos", title: "Departamentos", minRole: "member" },
-  { path: "/suprimentos", page: "suprimentos", label: "Suprimentos", title: "Suprimentos", minRole: "member" },
-  { path: "/manutencoes", page: "manutencoes", label: "Manutenções", title: "Manutenções", minRole: "member" },
-  { path: "/recargas", page: "recargas", label: "Recargas", title: "Histórico de recargas", minRole: "member" },
-  { path: "/alertas", page: "alertas", label: "Alertas", title: "Alertas e notificações", minRole: "member" },
-  { path: "/relatorios", page: "relatorios", label: "Relatórios", title: "Relatórios", minRole: "member" },
-  { path: "/configuracoes", page: "configuracoes", label: "Configurações", title: "Configurações", minRole: "admin" },
+  { path: "/", page: "dashboard", label: "Dashboard", title: "Visão geral", minRole: "guest", section: "Operação" },
+  { path: "/impressoras", page: "impressoras", label: "Impressoras", title: "Impressoras", minRole: "member", section: "Operação" },
+  { path: "/servicos", page: "servicos", label: "Serviços", title: "Serviços", minRole: "member", section: "Operação" },
+  { path: "/alertas", page: "alertas", label: "Alertas", title: "Alertas e notificações", minRole: "member", section: "Operação" },
+  { path: "/departamentos", page: "departamentos", label: "Departamentos", title: "Departamentos", minRole: "member", section: "Cadastros" },
+  { path: "/suprimentos", page: "suprimentos", label: "Suprimentos", title: "Suprimentos", minRole: "member", section: "Cadastros" },
+  { path: "/relatorios", page: "relatorios", label: "Relatórios", title: "Relatórios", minRole: "member", section: "Análise" },
+  { path: "/configuracoes", page: "configuracoes", label: "Configurações", title: "Configurações", minRole: "admin", section: "Sistema" },
 ];
 
 export const PAGE_PATHS: Record<PageKey, string> = {
   dashboard: "/",
   impressoras: "/impressoras",
+  servicos: "/servicos",
+  alertas: "/alertas",
   departamentos: "/departamentos",
   suprimentos: "/suprimentos",
-  manutencoes: "/manutencoes",
-  recargas: "/recargas",
-  alertas: "/alertas",
   relatorios: "/relatorios",
   configuracoes: "/configuracoes",
 };

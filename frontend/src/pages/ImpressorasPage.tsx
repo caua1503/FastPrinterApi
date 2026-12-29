@@ -1,5 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { ArrowRightLeft, ClipboardCheck, Pencil, Plus, RefreshCw, Search, Share2, Trash2, Usb, X } from "lucide-react";
+import {
+  ArrowRightLeft,
+  ChevronDown,
+  ClipboardCheck,
+  Droplets,
+  History,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Share2,
+  Trash2,
+  Usb,
+  Wrench,
+  X,
+} from "lucide-react";
 import { isPreviewMode } from "../config/env";
 import { useAuth } from "../context/AuthContext";
 import { useRouter } from "../context/RouterContext";
@@ -45,7 +60,12 @@ import { Badge, type StatusTone } from "../components/ui/StatusBadge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent } from "../components/ui/card";
 import { Input, NativeSelect } from "../components/ui/input";
-import { VisitFormModal } from "../components/visits/VisitFormModal";
+import {
+  MaintenanceServiceModal,
+  RefillServiceModal,
+  TrashServiceModal,
+  VisitServiceModal,
+} from "../components/services/ServiceModals";
 
 const STATUS_TONES: Record<string, StatusTone> = {
   excelente: "ok",
@@ -1162,7 +1182,139 @@ export function ImpressorasPage() {
     () => searchParams.get("atencao") === "1"
   );
   const [pendingFilter, setPendingFilter] = useState(false);
-  const [visitPrinterId, setVisitPrinterId] = useState<number | null>(null);
+  const [activeService, setActiveService] = useState<{
+    type: "refill" | "trash" | "maintenance" | "visit";
+    printerId: number;
+  } | null>(null);
+  const [serviceMenuKey, setServiceMenuKey] = useState<string | null>(null);
+  const serviceMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!serviceMenuKey) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setServiceMenuKey(null);
+      }
+    };
+    const handleClickOutside = (e: MouseEvent) => {
+      if (serviceMenuRef.current && !serviceMenuRef.current.contains(e.target as Node)) {
+        setServiceMenuKey(null);
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, [serviceMenuKey]);
+
+  const printerIdParam = useMemo(() => {
+    const raw = searchParams.get("impressora")?.trim();
+    if (!raw) return null;
+    const parsed = Number(raw);
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+  }, [searchParams]);
+
+  const filteredPrinterName = useMemo(() => {
+    if (printerIdParam === null) return null;
+    return (
+      printers.find((printer) => printer.id === printerIdParam)?.name ??
+      `Impressora #${printerIdParam}`
+    );
+  }, [printerIdParam, printers]);
+
+  const openServiceAction = (
+    type: "refill" | "trash" | "maintenance" | "visit",
+    printerId: number
+  ) => {
+    setServiceMenuKey(null);
+    setActiveService({ type, printerId });
+  };
+
+  const renderServiceDropdown = (printer: PrinterApi, scope: "mobile" | "desktop") => {
+    const key = `${scope}-${printer.id}`;
+    const isOpen = serviceMenuKey === key;
+
+    return (
+      <div
+        ref={isOpen ? serviceMenuRef : null}
+        className="relative inline-flex"
+      >
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          aria-haspopup="menu"
+          aria-expanded={isOpen}
+          aria-label={`Ações de serviço para ${printer.name}`}
+          onClick={() => setServiceMenuKey((prev) => (prev === key ? null : key))}
+        >
+          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Serviço</span>
+          <ChevronDown className="w-3 h-3 opacity-80" aria-hidden="true" />
+        </Button>
+
+        {isOpen && (
+          <div
+            role="menu"
+            aria-label={`Serviços para ${printer.name}`}
+            className="t-dropdown absolute right-0 top-full mt-1.5 w-56 max-w-[calc(100vw-1.5rem)] rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] p-1.5 shadow-sm z-30"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => openServiceAction("refill", printer.id)}
+              className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+            >
+              <Droplets className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">Recarga / Troca de insumo</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => openServiceAction("trash", printer.id)}
+              className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+            >
+              <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">Limpeza de lixeira</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => openServiceAction("maintenance", printer.id)}
+              className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+            >
+              <Wrench className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">Manutenção</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => openServiceAction("visit", printer.id)}
+              className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+            >
+              <ClipboardCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">Visita técnica</span>
+            </button>
+            <div className="my-1 border-t border-[var(--border-subtle)]" aria-hidden="true" />
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setServiceMenuKey(null);
+                navigateToPage("servicos", { query: { impressora: String(printer.id) } });
+              }}
+              className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+            >
+              <History className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">Ver histórico de serviços</span>
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingPrinter, setEditingPrinter] = useState<PrinterApi | null>(null);
@@ -1440,6 +1592,8 @@ export function ImpressorasPage() {
     const deptParam = searchParams.get("departamento")?.trim() ?? "";
 
     return printers.filter((printer) => {
+      if (printerIdParam !== null && printer.id !== printerIdParam) return false;
+
       if (deptId !== null) {
         if (printer.department_id.id !== deptId) return false;
       } else if (
@@ -1497,6 +1651,7 @@ export function ImpressorasPage() {
     supplyFilter,
     attentionFilter,
     pendingFilter,
+    printerIdParam,
     searchParams,
   ]);
 
@@ -1692,7 +1847,6 @@ export function ImpressorasPage() {
   }
 
   function handleVisitSaved() {
-    setVisitPrinterId(null);
     if (isPreviewMode) {
       setPrinters((prev) =>
         prev.map((item) => {
@@ -1769,7 +1923,8 @@ export function ImpressorasPage() {
       statusFilter ||
       supplyFilter ||
       attentionFilter ||
-      pendingFilter
+      pendingFilter ||
+      printerIdParam !== null
   );
 
   const clearAllFilters = useCallback(() => {
@@ -1939,8 +2094,20 @@ export function ImpressorasPage() {
               <span>Com pendência</span>
             </button>
 
-            {(attentionFilter || hasActiveFilters) && (
+            {(attentionFilter || printerIdParam !== null || hasActiveFilters) && (
               <>
+              {printerIdParam !== null && (
+                <button
+                  type="button"
+                  onClick={() => removeQueryParams(["impressora"])}
+                  aria-label="Remover filtro de impressora"
+                  className="t-press inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-xs font-medium bg-[var(--bg-subtle)] border border-[var(--border)] text-[var(--text-primary)] cursor-pointer hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                >
+                  <span>Impressora: {filteredPrinterName}</span>
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+
               {attentionFilter && (
                 <button
                   type="button"
@@ -2105,17 +2272,8 @@ export function ImpressorasPage() {
                         </div>
 
                         {canManage && (
-                          <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-[var(--border-subtle)]">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              aria-label={`Registrar visita para ${printer.name}`}
-                              onClick={() => setVisitPrinterId(printer.id)}
-                            >
-                              <ClipboardCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                              <span>Registrar visita</span>
-                            </Button>
+                          <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t border-[var(--border-subtle)]">
+                            {renderServiceDropdown(printer, "mobile")}
                             <Button
                               type="button"
                               variant="ghost"
@@ -2222,16 +2380,7 @@ export function ImpressorasPage() {
                             {canManage && (
                               <td className="py-2.5 px-3 first:pl-5 last:pr-5">
                                 <div className="flex items-center justify-end gap-1">
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    aria-label={`Registrar visita para ${printer.name}`}
-                                    title="Registrar visita"
-                                    onClick={() => setVisitPrinterId(printer.id)}
-                                  >
-                                    <ClipboardCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                                  </Button>
+                                  {renderServiceDropdown(printer, "desktop")}
                                   <Button
                                     type="button"
                                     variant="ghost"
@@ -2283,13 +2432,50 @@ export function ImpressorasPage() {
         />
       )}
 
-      {canManage && visitPrinterId !== null && (
-        <VisitFormModal
-          printers={printers}
-          defaultPrinterId={visitPrinterId}
-          onClose={() => setVisitPrinterId(null)}
-          onSaved={handleVisitSaved}
-        />
+      {canManage && (
+        <>
+          <RefillServiceModal
+            isOpen={activeService?.type === "refill"}
+            defaultPrinterId={activeService?.printerId ?? null}
+            printers={printers}
+            supplies={supplies}
+            onClose={() => setActiveService(null)}
+            onSuccess={() => {
+              setActiveService(null);
+              handleRefresh();
+            }}
+          />
+          <TrashServiceModal
+            isOpen={activeService?.type === "trash"}
+            defaultPrinterId={activeService?.printerId ?? null}
+            printers={printers}
+            onClose={() => setActiveService(null)}
+            onSuccess={() => {
+              setActiveService(null);
+              handleRefresh();
+            }}
+          />
+          <MaintenanceServiceModal
+            isOpen={activeService?.type === "maintenance"}
+            defaultPrinterId={activeService?.printerId ?? null}
+            printers={printers}
+            onClose={() => setActiveService(null)}
+            onSuccess={() => {
+              setActiveService(null);
+              handleRefresh();
+            }}
+          />
+          <VisitServiceModal
+            isOpen={activeService?.type === "visit"}
+            defaultPrinterId={activeService?.printerId ?? null}
+            printers={printers}
+            onClose={() => setActiveService(null)}
+            onSuccess={() => {
+              setActiveService(null);
+              handleVisitSaved();
+            }}
+          />
+        </>
       )}
 
       {deletingPrinter && (

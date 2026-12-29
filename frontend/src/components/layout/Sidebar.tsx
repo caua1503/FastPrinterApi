@@ -6,7 +6,6 @@ import {
   Building2,
   Package,
   Wrench,
-  History,
   Bell,
   BarChart3,
   Settings,
@@ -16,7 +15,7 @@ import {
 import { cn } from "../../lib/utils";
 import { useAuth } from "../../context/AuthContext";
 import { useAlertsCount } from "../../context/AlertsCountContext";
-import { APP_ROUTES } from "../../context/RouterContext";
+import { APP_ROUTES, type RouteConfig, type RouteSection } from "../../context/RouterContext";
 import { acquireBodyScrollLock } from "../ui/Modal";
 
 interface SidebarProps {
@@ -26,14 +25,15 @@ interface SidebarProps {
   onCloseMobile?: () => void;
 }
 
+const SECTION_ORDER: RouteSection[] = ["Operação", "Cadastros", "Análise", "Sistema"];
+
 const pageIcons: Record<PageKey, React.ComponentType<{ className?: string }>> = {
   dashboard: LayoutDashboard,
   impressoras: Printer,
+  servicos: Wrench,
+  alertas: Bell,
   departamentos: Building2,
   suprimentos: Package,
-  manutencoes: Wrench,
-  recargas: History,
-  alertas: Bell,
   relatorios: BarChart3,
   configuracoes: Settings,
 };
@@ -98,54 +98,84 @@ export function Sidebar({
     }
   };
 
-  const renderNavItems = (compactRail: boolean) =>
-    visibleRoutes.map((route) => {
-      const isActive = activePage === route.page;
-      const Icon = pageIcons[route.page];
-      const showAlertBadge = route.page === "alertas" && pendingCount > 0;
-      const badgeText = pendingCount > 99 ? "99+" : String(pendingCount);
+  const groupedRoutes = SECTION_ORDER.map((section) => ({
+    section,
+    routes: visibleRoutes.filter((route) => route.section === section),
+  })).filter((group) => group.routes.length > 0);
 
-      return (
-        <button
-          key={route.page}
-          type="button"
-          onClick={() => handleSelect(route.page)}
-          aria-label={showAlertBadge ? `${route.label} (${pendingCount} pendentes)` : route.label}
-          title={showAlertBadge ? `${route.label} (${pendingCount} pendentes)` : route.label}
-          aria-current={isActive ? "page" : undefined}
+  const renderRouteButton = (route: RouteConfig, compactRail: boolean) => {
+    const isActive = activePage === route.page;
+    const Icon = pageIcons[route.page];
+    const showAlertBadge = route.page === "alertas" && pendingCount > 0;
+    const badgeText = pendingCount > 99 ? "99+" : String(pendingCount);
+
+    return (
+      <button
+        key={route.page}
+        type="button"
+        onClick={() => handleSelect(route.page)}
+        aria-label={showAlertBadge ? `${route.label} (${pendingCount} pendentes)` : route.label}
+        title={showAlertBadge ? `${route.label} (${pendingCount} pendentes)` : route.label}
+        aria-current={isActive ? "page" : undefined}
+        className={cn(
+          "t-press relative flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] w-full text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
+          compactRail && "md:justify-center md:px-0 lg:justify-start lg:px-3",
+          isActive
+            ? "bg-[var(--bg-active)] text-[var(--text-primary)] font-medium"
+            : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+        )}
+      >
+        <span className="relative inline-flex shrink-0">
+          <Icon className="w-4 h-4 shrink-0" />
+          {showAlertBadge && compactRail && (
+            <span
+              aria-hidden="true"
+              className="hidden md:block lg:hidden absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-[var(--status-danger)]"
+            />
+          )}
+        </span>
+        <span className={cn("truncate flex-1", compactRail && "md:hidden lg:inline")}>
+          {route.label}
+        </span>
+        {showAlertBadge && (
+          <span
+            className={cn(
+              "text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-[var(--status-danger-bg)] text-[var(--status-danger)] font-medium leading-none",
+              compactRail && "md:hidden lg:inline-flex"
+            )}
+          >
+            {badgeText}
+          </span>
+        )}
+      </button>
+    );
+  };
+
+  const renderNavItems = (compactRail: boolean) =>
+    groupedRoutes.map((group, index) => (
+      <div
+        key={group.section}
+        role="group"
+        aria-label={group.section}
+        className={cn("flex flex-col gap-0.5", index > 0 && "pt-2")}
+      >
+        {index > 0 && compactRail && (
+          <div
+            aria-hidden="true"
+            className="hidden md:block lg:hidden border-t border-[var(--border-subtle)] mx-2 mb-2"
+          />
+        )}
+        <div
           className={cn(
-            "t-press relative flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] w-full text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
-            compactRail && "md:justify-center md:px-0 lg:justify-start lg:px-3",
-            isActive
-              ? "bg-[var(--bg-active)] text-[var(--text-primary)] font-medium"
-              : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            "px-3 pt-1 pb-1 text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)] select-none",
+            compactRail && "md:hidden lg:block"
           )}
         >
-          <span className="relative inline-flex shrink-0">
-            <Icon className="w-4 h-4 shrink-0" />
-            {showAlertBadge && compactRail && (
-              <span
-                aria-hidden="true"
-                className="hidden md:block lg:hidden absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-[var(--status-danger)]"
-              />
-            )}
-          </span>
-          <span className={cn("truncate flex-1", compactRail && "md:hidden lg:inline")}>
-            {route.label}
-          </span>
-          {showAlertBadge && (
-            <span
-              className={cn(
-                "text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-[var(--status-danger-bg)] text-[var(--status-danger)] font-medium leading-none",
-                compactRail && "md:hidden lg:inline-flex"
-              )}
-            >
-              {badgeText}
-            </span>
-          )}
-        </button>
-      );
-    });
+          {group.section}
+        </div>
+        {group.routes.map((route) => renderRouteButton(route, compactRail))}
+      </div>
+    ));
 
   return (
     <>

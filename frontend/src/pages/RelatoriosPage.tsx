@@ -579,7 +579,7 @@ export function RelatoriosPage(_props: RelatoriosPageProps) {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 items-start">
         <Card>
           <CardHeader className="flex-col items-start gap-0.5">
-            <CardTitle>Consumo por tipo de insumo</CardTitle>
+            <CardTitle>Consumo por tipo de suprimento</CardTitle>
             <CardDescription>Quantidade de recargas por tipo e suprimento</CardDescription>
           </CardHeader>
           <CardContent>

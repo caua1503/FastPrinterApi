@@ -1,9 +1,11 @@
-from datetime import date
+from datetime import date, timedelta
 from http import HTTPStatus
 
 import pytest
+from sqlalchemy import select
 
 from app.models.history_model import RefillHistory
+from app.models.maintenance_model import PrinterMaintenanceInfo
 from app.models.printer_model import Printer
 from app.models.supply_model import Supply
 
@@ -123,3 +125,78 @@ async def test_delete_history_recharge(client, refill_history: RefillHistory, me
 async def test_delete_history_recharge_not_found(client, member_token):
     response = client.delete("/api/v1/history/recharge/99999", headers={"Authorization": f"Bearer {member_token}"})
     assert response.status_code == HTTPStatus.NOT_FOUND
+
+
+@pytest.mark.asyncio
+async def test_recharge_syncs_last_refill_and_maintenance_info(
+    client, session, printer: Printer, supply: Supply, member_token
+):
+    headers = {"Authorization": f"Bearer {member_token}"}
+    older_date = date.today() - timedelta(days=10)
+    newer_date = date.today() - timedelta(days=2)
+
+    resp_old = client.post(
+        "/api/v1/history/recharge",
+        json={
+            "printer_id": printer.id,
+            "date": older_date.isoformat(),
+            "event_type": "Recarga",
+            "supply_id": supply.id,
+            "description": "Old",
+        },
+        headers=headers,
+    )
+    assert resp_old.status_code == HTTPStatus.CREATED
+    old_id = resp_old.json()["id"]
+
+    await session.refresh(printer)
+    assert printer.last_refill == older_date
+    info = await session.scalar(select(PrinterMaintenanceInfo).where(PrinterMaintenanceInfo.printer_id == printer.id))
+    assert info is not None
+
+    resp_new = client.post(
+        "/api/v1/history/recharge",
+        json={
+            "printer_id": printer.id,
+            "date": newer_date.isoformat(),
+            "event_type": "Recarga",
+            "supply_id": supply.id,
+            "description": "New",
+        },
+        headers=headers,
+    )
+    assert resp_new.status_code == HTTPStatus.CREATED
+    new_id = resp_new.json()["id"]
+
+    await session.refresh(printer)
+    assert printer.last_refill == newer_date
+
+    # Moving newest record backwards recalculates last_refill to older_date
+    even_older = date.today() - timedelta(days=20)
+    resp_upd = client.put(
+        f"/api/v1/history/recharge/{new_id}",
+        json={
+            "printer_id": printer.id,
+            "date": even_older.isoformat(),
+            "event_type": "Recarga",
+            "supply_id": supply.id,
+            "description": "Moved back",
+        },
+        headers=headers,
+    )
+    assert resp_upd.status_code == HTTPStatus.OK
+    await session.refresh(printer)
+    assert printer.last_refill == older_date
+
+    # Deleting both resets last_refill to None and keeps PrinterMaintenanceInfo consistent
+    assert client.delete(f"/api/v1/history/recharge/{old_id}", headers=headers).status_code == HTTPStatus.NO_CONTENT
+    await session.refresh(printer)
+    assert printer.last_refill == even_older
+
+    assert client.delete(f"/api/v1/history/recharge/{new_id}", headers=headers).status_code == HTTPStatus.NO_CONTENT
+    await session.refresh(printer)
+    assert printer.last_refill is None
+    info = await session.scalar(select(PrinterMaintenanceInfo).where(PrinterMaintenanceInfo.printer_id == printer.id))
+    assert info is not None
+    assert info.next_refill is None
+    assert info.refill_percentage == 0.0

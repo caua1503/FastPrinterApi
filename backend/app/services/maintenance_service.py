@@ -176,6 +176,57 @@ async def get_all_printers_maintenance_info(
             raise
 
 
+def _apply_forecast_to_info(
+    info: PrinterMaintenanceInfo,
+    forecast: PrinterMaintenanceForecastSchema,
+    today: date,
+) -> None:
+    info.last_update = today
+    info.next_refill = forecast.next_recharge
+    info.refill_percentage = forecast.percentage
+    info.next_cleaning = forecast.trash_cleaning_next_time
+    info.cleaning_percentage = forecast.trash_cleaning_percentage
+
+
+async def refresh_printer_maintenance_info(
+    printer_id: int,
+    session: AsyncSession,
+    *,
+    commit: bool = False,
+) -> PrinterMaintenanceForecastSchema:
+    forecast, _ = await _compute_printer_forecast(printer_id, session)
+    today = date.today()
+    existing_info = await session.scalar(
+        select(PrinterMaintenanceInfo).where(PrinterMaintenanceInfo.printer_id == printer_id)
+    )
+
+    if existing_info:
+        _apply_forecast_to_info(existing_info, forecast, today)
+    else:
+        novo_info = PrinterMaintenanceInfo(
+            printer_id=printer_id,
+            last_update=today,
+            next_refill=forecast.next_recharge,
+            refill_percentage=forecast.percentage,
+            next_cleaning=forecast.trash_cleaning_next_time,
+            cleaning_percentage=forecast.trash_cleaning_percentage,
+        )
+        try:
+            async with session.begin_nested():
+                session.add(novo_info)
+                await session.flush()
+        except IntegrityError:
+            existing_info = await session.scalar(
+                select(PrinterMaintenanceInfo).where(PrinterMaintenanceInfo.printer_id == printer_id)
+            )
+            if existing_info:
+                _apply_forecast_to_info(existing_info, forecast, today)
+
+    if commit:
+        await session.commit()
+    return forecast
+
+
 async def get_printer_maintenance_info(
     printer_id: int, session: AsyncSession, filters: FilterBase | None = None
 ) -> PrinterMaintenanceForecastSchema:

@@ -1096,7 +1096,11 @@ export function AlertasPage() {
                           <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0 pl-4 sm:pl-0">
                             <button
                               type="button"
-                              onClick={() => navigateToPage("impressoras")}
+                              onClick={() =>
+                                navigateToPage("impressoras", {
+                                  query: { impressora: String(item.printer_id) },
+                                })
+                              }
                               className="t-press text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] px-1.5 py-1 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
                             >
                               Ver impressora →

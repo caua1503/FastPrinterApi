@@ -28,7 +28,34 @@ from app.schemas.history_schema import (
     VisitPlannedAction,
     VisitResolvedReason,
 )
+from app.services.maintenance_service import refresh_printer_maintenance_info
 from app.services.visit_service import close_open_visits_for_printer
+
+
+async def _get_printer_or_404(printer_id: int, session: AsyncSession) -> Printer:
+    printer = await session.scalar(select(Printer).where(Printer.id == printer_id))
+    if not printer:
+        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Printer not found")
+    return printer
+
+
+async def _recalc_last_refill(printer_id: int, session: AsyncSession) -> None:
+    printer = await session.scalar(select(Printer).where(Printer.id == printer_id))
+    if not printer:
+        return
+    printer.last_refill = await session.scalar(
+        select(func.max(RefillHistory.date)).where(RefillHistory.printer_id == printer_id)
+    )
+
+
+async def _recalc_last_maintenance(printer_id: int, session: AsyncSession) -> None:
+    printer = await session.scalar(select(Printer).where(Printer.id == printer_id))
+    if not printer:
+        return
+    printer.last_maintenance = await session.scalar(
+        select(func.max(MaintenanceHistory.date)).where(MaintenanceHistory.printer_id == printer_id)
+    )
+
 
 """
 
@@ -38,10 +65,7 @@ ROTA DE HISTORICO DE RECARGA
 
 
 async def create_history_recharge(history: RefillHistorySchema, session: AsyncSession):
-    exist_printer = await session.scalar(select(Printer).where(Printer.id == history.printer_id))
-
-    if not exist_printer:
-        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Printer not found")
+    exist_printer = await _get_printer_or_404(history.printer_id, session)
 
     exist_supply = await session.scalar(select(Supply).where(Supply.id == history.supply_id))
 
@@ -66,6 +90,9 @@ async def create_history_recharge(history: RefillHistorySchema, session: AsyncSe
     )
     if exist_printer.forecast is not None and exist_printer.forecast <= history.date:
         exist_printer.forecast = None
+    await session.flush()
+    await _recalc_last_refill(exist_printer.id, session)
+    await refresh_printer_maintenance_info(exist_printer.id, session)
     await session.commit()
     await session.refresh(history_db)
     return history_db
@@ -110,11 +137,25 @@ async def update_history_recharge(id: int, history: RefillHistorySchema, session
     if not history_db:
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="History not found")
 
+    previous_printer_id = history_db.printer_id
+    if history.printer_id != previous_printer_id:
+        await _get_printer_or_404(history.printer_id, session)
+
+    if history.supply_id != history_db.supply_id:
+        exist_supply = await session.scalar(select(Supply).where(Supply.id == history.supply_id))
+        if not exist_supply:
+            raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Supply not found")
+
     history_db.printer_id = history.printer_id
     history_db.date = history.date
     history_db.event_type = history.event_type
     history_db.supply_id = history.supply_id
     history_db.description = history.description
+
+    await session.flush()
+    for pid in sorted({previous_printer_id, history_db.printer_id}):
+        await _recalc_last_refill(pid, session)
+        await refresh_printer_maintenance_info(pid, session)
 
     await session.commit()
     await session.refresh(history_db)
@@ -127,7 +168,11 @@ async def delete_history_recharge(id: int, session: AsyncSession):
     if not history_db:
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="History not found")
 
+    printer_id = history_db.printer_id
     await session.delete(history_db)
+    await session.flush()
+    await _recalc_last_refill(printer_id, session)
+    await refresh_printer_maintenance_info(printer_id, session)
     await session.commit()
 
 
@@ -137,6 +182,8 @@ ROTA DE HISTORICO DE MANUTENÇÃO
 
 
 async def create_history_maintenance(history: MaintenanceHistorySchema, session: AsyncSession):
+    exist_printer = await _get_printer_or_404(history.printer_id, session)
+
     history_db = MaintenanceHistory(
         printer_id=history.printer_id,
         date=history.date,
@@ -147,11 +194,13 @@ async def create_history_maintenance(history: MaintenanceHistorySchema, session:
     session.add(history_db)
     await close_open_visits_for_printer(
         session,
-        history.printer_id,
+        exist_printer.id,
         (VisitPlannedAction.recheck.value, VisitPlannedAction.maintenance.value),
         VisitResolvedReason.maintenance.value,
         event_date=history.date,
     )
+    await session.flush()
+    await _recalc_last_maintenance(exist_printer.id, session)
     await session.commit()
     await session.refresh(history_db)
     return history_db
@@ -196,10 +245,18 @@ async def update_history_maintenance(id: int, history: MaintenanceHistorySchema,
     if not history_db:
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="History not found")
 
+    previous_printer_id = history_db.printer_id
+    if history.printer_id != previous_printer_id:
+        await _get_printer_or_404(history.printer_id, session)
+
     history_db.printer_id = history.printer_id
     history_db.date = history.date
     history_db.event_type = history.event_type
     history_db.description = history.description
+
+    await session.flush()
+    for pid in sorted({previous_printer_id, history_db.printer_id}):
+        await _recalc_last_maintenance(pid, session)
 
     await session.commit()
     await session.refresh(history_db)
@@ -212,7 +269,10 @@ async def delete_history_maintenance(id: int, session: AsyncSession):
     if not history_db:
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="History not found")
 
+    printer_id = history_db.printer_id
     await session.delete(history_db)
+    await session.flush()
+    await _recalc_last_maintenance(printer_id, session)
     await session.commit()
 
     return True
@@ -224,6 +284,8 @@ ROTA DE HISTORICO DE LIMPEZA DE LIXEIRA
 
 
 async def create_history_trash(history: PrinterTrashHistorySchema, session: AsyncSession):
+    exist_printer = await _get_printer_or_404(history.printer_id, session)
+
     history_db = PrinterTrashHistory(
         printer_id=history.printer_id,
         date=history.date,
@@ -231,6 +293,8 @@ async def create_history_trash(history: PrinterTrashHistorySchema, session: Asyn
     )
 
     session.add(history_db)
+    await session.flush()
+    await refresh_printer_maintenance_info(exist_printer.id, session)
     await session.commit()
     await session.refresh(history_db)
     return history_db
@@ -267,9 +331,17 @@ async def update_history_trash(id: int, history: PrinterTrashHistorySchema, sess
     if not history_db:
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="History not found")
 
+    previous_printer_id = history_db.printer_id
+    if history.printer_id != previous_printer_id:
+        await _get_printer_or_404(history.printer_id, session)
+
     history_db.printer_id = history.printer_id
     history_db.date = history.date
     history_db.description = history.description
+
+    await session.flush()
+    for pid in sorted({previous_printer_id, history_db.printer_id}):
+        await refresh_printer_maintenance_info(pid, session)
 
     await session.commit()
     await session.refresh(history_db)
@@ -282,7 +354,10 @@ async def delete_history_trash(id: int, session: AsyncSession):
     if not history_db:
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="History not found")
 
+    printer_id = history_db.printer_id
     await session.delete(history_db)
+    await session.flush()
+    await refresh_printer_maintenance_info(printer_id, session)
     await session.commit()
 
     return True

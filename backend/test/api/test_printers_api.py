@@ -4,13 +4,14 @@ from http import HTTPStatus
 import pytest
 import pytest_asyncio
 import redis.asyncio as redis
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.config import get_config
 from app.helpers.database_helper import get_redis_client
 from app.main import app
-from app.models import Printer, PrinterMaintenanceInfo
-from app.models.history_model import PrinterVisit, RefillHistory
+from app.models import Printer, PrinterMaintenanceInfo, Status
+from app.models.history_model import PrinterVisit, RefillHistory, StatusHistory
 from app.services.printer_service import PRINTER_SUGGESTIONS_CACHE_KEY, PRINTER_SUGGESTIONS_CACHE_TTL_SECONDS
 
 NONEXISTENT_ID = 99999
@@ -1309,3 +1310,45 @@ async def test_get_printers_and_detail_forecast_and_pending_visit(  # noqa: PLR0
             assert payload["effective_next_refill"] == expected_payload["effective_next_refill"]
             assert payload["forecast_source"] == expected_payload["forecast_source"]
             assert payload["is_forecast_reliable"] is expected_payload["is_forecast_reliable"]
+
+
+@pytest.mark.asyncio
+async def test_update_printer_records_status_history_only_on_change(client, session, printer: Printer, member_token):
+    headers = {"Authorization": f"Bearer {member_token}"}
+    new_status = Status(status="Em manutenção", description="Status alternativo")
+    session.add(new_status)
+    await session.commit()
+    await session.refresh(new_status)
+
+    # Same status_id -> no StatusHistory created
+    same_resp = client.put(
+        f"/api/v1/printer/{printer.id}",
+        json={"status_id": printer.status_id},
+        headers=headers,
+    )
+    assert same_resp.status_code == HTTPStatus.OK
+    history_same = (await session.scalars(select(StatusHistory).where(StatusHistory.printer_id == printer.id))).all()
+    assert history_same == []
+
+    # Omitted status_id -> no StatusHistory created
+    omit_resp = client.put(
+        f"/api/v1/printer/{printer.id}",
+        json={"name": "Renamed Printer"},
+        headers=headers,
+    )
+    assert omit_resp.status_code == HTTPStatus.OK
+    history_omit = (await session.scalars(select(StatusHistory).where(StatusHistory.printer_id == printer.id))).all()
+    assert history_omit == []
+
+    # Changed status_id -> StatusHistory created automatically
+    change_resp = client.put(
+        f"/api/v1/printer/{printer.id}",
+        json={"status_id": new_status.id},
+        headers=headers,
+    )
+    assert change_resp.status_code == HTTPStatus.OK
+    history_changed = (await session.scalars(select(StatusHistory).where(StatusHistory.printer_id == printer.id))).all()
+    assert len(history_changed) == 1
+    assert history_changed[0].printer_id == printer.id
+    assert history_changed[0].status_id == new_status.id
+    assert history_changed[0].date == date.today()
