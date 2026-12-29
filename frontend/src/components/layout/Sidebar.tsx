@@ -17,6 +17,7 @@ import { cn } from "../../lib/utils";
 import { useAuth } from "../../context/AuthContext";
 import { useAlertsCount } from "../../context/AlertsCountContext";
 import { APP_ROUTES } from "../../context/RouterContext";
+import { acquireBodyScrollLock } from "../ui/Modal";
 
 interface SidebarProps {
   activePage: PageKey;
@@ -53,11 +54,11 @@ export function Sidebar({
     if (!mobileOpen) return;
 
     closeButtonRef.current?.focus();
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const releaseBodyScrollLock = acquireBodyScrollLock();
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (e.defaultPrevented) return;
         onCloseMobile?.();
         return;
       }
@@ -85,7 +86,7 @@ export function Sidebar({
 
     document.addEventListener("keydown", handleKeyDown);
     return () => {
-      document.body.style.overflow = previousOverflow;
+      releaseBodyScrollLock();
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [mobileOpen, onCloseMobile]);

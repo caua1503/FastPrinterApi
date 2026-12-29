@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { ApiError } from "../../services/api";
 import { createPrinterVisit, updatePrinterVisit } from "../../services/history";
 import {
@@ -11,8 +11,8 @@ import {
 import { cn } from "../../lib/utils";
 import type { PlannedAction, PrinterApi, PrinterVisit, SupplyLevel } from "../../types";
 import { Button } from "../ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card";
 import { Input, NativeSelect } from "../ui/input";
+import { Modal } from "../ui/Modal";
 
 const SUPPLY_LEVELS = Object.keys(SUPPLY_LEVEL_LABELS) as SupplyLevel[];
 const PLANNED_ACTIONS = Object.keys(PLANNED_ACTION_LABELS) as PlannedAction[];
@@ -67,14 +67,6 @@ export function VisitFormModal({
   const [notes, setNotes] = useState(editingVisit?.notes ?? "");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !submitting) onClose();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, submitting]);
 
   const hasCurrentPrinter = printers.some((item) => String(item.id) === printerId);
 
@@ -138,235 +130,231 @@ export function VisitFormModal({
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="visit-form-title"
-      onClick={(event) => {
-        if (!submitting && event.target === event.currentTarget) onClose();
-      }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-[2px]"
+    <Modal
+      onClose={onClose}
+      closeDisabled={submitting}
+      title={isEditing ? "Editar visita" : "Registrar visita"}
+      description={
+        isEditing
+          ? "Atualize os dados da visita selecionada."
+          : "Registre o estado do insumo e, se necessário, agende o retorno."
+      }
+      footer={
+        <>
+          <Button
+            type="button"
+            variant="secondary"
+            className="w-full sm:w-auto"
+            disabled={submitting}
+            onClick={onClose}
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="submit"
+            form="visit-form"
+            variant="primary"
+            className="w-full sm:w-auto"
+            disabled={submitting}
+          >
+            {submitting ? "Salvando..." : isEditing ? "Salvar alterações" : "Registrar visita"}
+          </Button>
+        </>
+      }
     >
-      <Card className="t-panel-reveal w-full max-w-lg max-h-[90dvh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
-        <CardHeader className="flex-col items-start gap-1 shrink-0">
-          <CardTitle id="visit-form-title">{isEditing ? "Editar visita" : "Registrar visita"}</CardTitle>
-          <CardDescription>
-            {isEditing
-              ? "Atualize os dados da visita selecionada."
-              : "Registre o estado do insumo e, se necessário, agende o retorno."}
-          </CardDescription>
-        </CardHeader>
+      <form id="visit-form" onSubmit={handleSubmit} className="space-y-4" noValidate>
+        {error && (
+          <div
+            role="alert"
+            className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+          >
+            {error}
+          </div>
+        )}
 
-        <CardContent className="overflow-y-auto flex-1 min-h-0">
-          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-            {error && (
-              <div
-                role="alert"
-                className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
-              >
-                {error}
-              </div>
+        <div className="space-y-1.5">
+          <label htmlFor="visit-printer" className={FIELD_LABEL_CLASSES}>
+            Impressora
+          </label>
+          <NativeSelect
+            id="visit-printer"
+            required
+            disabled={submitting || isEditing}
+            className="text-base sm:text-[13px]"
+            value={printerId}
+            onChange={(event) => {
+              setPrinterId(event.target.value);
+              clearError();
+            }}
+          >
+            {printers.length === 0 && <option value="">Nenhuma impressora disponível</option>}
+            {isEditing && !hasCurrentPrinter && (
+              <option value={printerId}>{`Impressora #${printerId}`}</option>
             )}
+            {printers.map((printer) => (
+              <option key={printer.id} value={String(printer.id)}>
+                {printer.name}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
 
-            <div className="space-y-1.5">
-              <label htmlFor="visit-printer" className={FIELD_LABEL_CLASSES}>
-                Impressora
-              </label>
-              <NativeSelect
-                id="visit-printer"
-                required
-                disabled={submitting || isEditing}
-                value={printerId}
-                onChange={(event) => {
-                  setPrinterId(event.target.value);
-                  clearError();
-                }}
-              >
-                {printers.length === 0 && <option value="">Nenhuma impressora disponível</option>}
-                {isEditing && !hasCurrentPrinter && (
-                  <option value={printerId}>{`Impressora #${printerId}`}</option>
-                )}
-                {printers.map((printer) => (
-                  <option key={printer.id} value={String(printer.id)}>
-                    {printer.name}
-                  </option>
-                ))}
-              </NativeSelect>
-            </div>
+        <div className="space-y-1.5">
+          <label htmlFor="visit-date" className={FIELD_LABEL_CLASSES}>
+            Data da visita
+          </label>
+          <Input
+            id="visit-date"
+            type="date"
+            required
+            disabled={submitting}
+            className="tabular-nums text-base sm:text-[13px]"
+            value={visitDate}
+            onChange={(event) => {
+              setVisitDate(event.target.value);
+              clearError();
+            }}
+          />
+        </div>
 
-            <div className="space-y-1.5">
-              <label htmlFor="visit-date" className={FIELD_LABEL_CLASSES}>
-                Data da visita
-              </label>
-              <Input
-                id="visit-date"
-                type="date"
-                required
+        <div className="space-y-1.5">
+          <span id="visit-level-label" className={FIELD_LABEL_CLASSES}>
+            Estado do insumo
+          </span>
+          <div
+            role="group"
+            aria-labelledby="visit-level-label"
+            className="grid grid-cols-2 sm:grid-cols-4 gap-2"
+          >
+            {SUPPLY_LEVELS.map((level) => (
+              <button
+                key={level}
+                type="button"
+                aria-pressed={supplyLevel === level}
                 disabled={submitting}
-                className="tabular-nums"
-                value={visitDate}
-                onChange={(event) => {
-                  setVisitDate(event.target.value);
-                  clearError();
-                }}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <span id="visit-level-label" className={FIELD_LABEL_CLASSES}>
-                Estado do insumo
-              </span>
-              <div
-                role="group"
-                aria-labelledby="visit-level-label"
-                className="grid grid-cols-2 sm:grid-cols-4 gap-2"
+                onClick={() => setSupplyLevel(level)}
+                className={cn(
+                  TOGGLE_BASE_CLASSES,
+                  supplyLevel === level ? LEVEL_ACTIVE_CLASSES[level] : TOGGLE_IDLE_CLASSES
+                )}
               >
-                {SUPPLY_LEVELS.map((level) => (
+                {SUPPLY_LEVEL_LABELS[level]}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <span id="visit-action-label" className={FIELD_LABEL_CLASSES}>
+            Ação planejada
+          </span>
+          <div
+            role="group"
+            aria-labelledby="visit-action-label"
+            className="grid grid-cols-2 gap-2"
+          >
+            {PLANNED_ACTIONS.map((action) => (
+              <button
+                key={action}
+                type="button"
+                aria-pressed={plannedAction === action}
+                disabled={submitting}
+                onClick={() => handlePlannedActionChange(action)}
+                className={cn(
+                  TOGGLE_BASE_CLASSES,
+                  plannedAction === action
+                    ? "border-[var(--accent)] bg-[var(--bg-active)] text-[var(--text-primary)]"
+                    : TOGGLE_IDLE_CLASSES
+                )}
+              >
+                {PLANNED_ACTION_LABELS[action]}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {plannedAction !== "none" && (
+          <div className="t-panel-reveal space-y-1.5">
+            <label htmlFor="visit-next-date" className={FIELD_LABEL_CLASSES}>
+              Data do retorno
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {DATE_SHORTCUTS.map((shortcut) => {
+                const target = addDaysSkippingWeekend(visitDate || todayIso(), shortcut.days);
+                return (
                   <button
-                    key={level}
+                    key={shortcut.label}
                     type="button"
-                    aria-pressed={supplyLevel === level}
+                    title={formatDateBr(target)}
                     disabled={submitting}
-                    onClick={() => setSupplyLevel(level)}
+                    onClick={() => {
+                      setNextActionDate(target);
+                      clearError();
+                    }}
                     className={cn(
                       TOGGLE_BASE_CLASSES,
-                      supplyLevel === level ? LEVEL_ACTIVE_CLASSES[level] : TOGGLE_IDLE_CLASSES
-                    )}
-                  >
-                    {SUPPLY_LEVEL_LABELS[level]}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <span id="visit-action-label" className={FIELD_LABEL_CLASSES}>
-                Ação planejada
-              </span>
-              <div
-                role="group"
-                aria-labelledby="visit-action-label"
-                className="grid grid-cols-2 gap-2"
-              >
-                {PLANNED_ACTIONS.map((action) => (
-                  <button
-                    key={action}
-                    type="button"
-                    aria-pressed={plannedAction === action}
-                    disabled={submitting}
-                    onClick={() => handlePlannedActionChange(action)}
-                    className={cn(
-                      TOGGLE_BASE_CLASSES,
-                      plannedAction === action
+                      "min-h-8 py-1",
+                      nextActionDate === target
                         ? "border-[var(--accent)] bg-[var(--bg-active)] text-[var(--text-primary)]"
                         : TOGGLE_IDLE_CLASSES
                     )}
                   >
-                    {PLANNED_ACTION_LABELS[action]}
+                    {shortcut.label}
                   </button>
-                ))}
-              </div>
+                );
+              })}
             </div>
+            <Input
+              id="visit-next-date"
+              type="date"
+              required
+              min={visitDate || undefined}
+              disabled={submitting}
+              className="tabular-nums text-base sm:text-[13px]"
+              value={nextActionDate}
+              onChange={(event) => {
+                setNextActionDate(event.target.value);
+                clearError();
+              }}
+            />
+          </div>
+        )}
 
-            {plannedAction !== "none" && (
-              <div className="t-panel-reveal space-y-1.5">
-                <label htmlFor="visit-next-date" className={FIELD_LABEL_CLASSES}>
-                  Data do retorno
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  {DATE_SHORTCUTS.map((shortcut) => {
-                    const target = addDaysSkippingWeekend(visitDate || todayIso(), shortcut.days);
-                    return (
-                      <button
-                        key={shortcut.label}
-                        type="button"
-                        title={formatDateBr(target)}
-                        disabled={submitting}
-                        onClick={() => {
-                          setNextActionDate(target);
-                          clearError();
-                        }}
-                        className={cn(
-                          TOGGLE_BASE_CLASSES,
-                          "min-h-8 py-1",
-                          nextActionDate === target
-                            ? "border-[var(--accent)] bg-[var(--bg-active)] text-[var(--text-primary)]"
-                            : TOGGLE_IDLE_CLASSES
-                        )}
-                      >
-                        {shortcut.label}
-                      </button>
-                    );
-                  })}
-                </div>
-                <Input
-                  id="visit-next-date"
-                  type="date"
-                  required
-                  min={visitDate || undefined}
-                  disabled={submitting}
-                  className="tabular-nums"
-                  value={nextActionDate}
-                  onChange={(event) => {
-                    setNextActionDate(event.target.value);
-                    clearError();
-                  }}
-                />
-              </div>
-            )}
+        {!isEditing && (
+          <div className="space-y-1.5">
+            <label htmlFor="visit-estimated-refill" className={FIELD_LABEL_CLASSES}>
+              Estimativa de próxima recarga (opcional)
+            </label>
+            <Input
+              id="visit-estimated-refill"
+              type="date"
+              disabled={submitting}
+              className="tabular-nums text-base sm:text-[13px]"
+              value={estimatedRefillDate}
+              onChange={(event) => setEstimatedRefillDate(event.target.value)}
+            />
+            <p className="text-[11px] text-[var(--text-muted)]">
+              Usada apenas enquanto o sistema não tiver histórico suficiente de recargas.
+            </p>
+          </div>
+        )}
 
-            {!isEditing && (
-              <div className="space-y-1.5">
-                <label htmlFor="visit-estimated-refill" className={FIELD_LABEL_CLASSES}>
-                  Estimativa de próxima recarga (opcional)
-                </label>
-                <Input
-                  id="visit-estimated-refill"
-                  type="date"
-                  disabled={submitting}
-                  className="tabular-nums"
-                  value={estimatedRefillDate}
-                  onChange={(event) => setEstimatedRefillDate(event.target.value)}
-                />
-                <p className="text-[11px] text-[var(--text-muted)]">
-                  Usada apenas enquanto o sistema não tiver histórico suficiente de recargas.
-                </p>
-              </div>
-            )}
-
-            <div className="space-y-1.5">
-              <label htmlFor="visit-notes" className={FIELD_LABEL_CLASSES}>
-                Observações
-              </label>
-              <textarea
-                id="visit-notes"
-                rows={3}
-                disabled={submitting}
-                placeholder="Observação opcional sobre a visita"
-                value={notes}
-                onChange={(event) => setNotes(event.target.value)}
-                className="w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors outline-none resize-y focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
-              />
-            </div>
-
-            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
-              <Button
-                type="button"
-                variant="secondary"
-                className="w-full sm:w-auto"
-                disabled={submitting}
-                onClick={onClose}
-              >
-                Cancelar
-              </Button>
-              <Button type="submit" variant="primary" className="w-full sm:w-auto" disabled={submitting}>
-                {submitting ? "Salvando..." : isEditing ? "Salvar alterações" : "Registrar visita"}
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
+        <div className="space-y-1.5">
+          <label htmlFor="visit-notes" className={FIELD_LABEL_CLASSES}>
+            Observações
+          </label>
+          <textarea
+            id="visit-notes"
+            rows={3}
+            disabled={submitting}
+            placeholder="Observação opcional sobre a visita"
+            value={notes}
+            onChange={(event) => setNotes(event.target.value)}
+            className="w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-base sm:text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors outline-none resize-y focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
+          />
+        </div>
+      </form>
+    </Modal>
   );
 }
 

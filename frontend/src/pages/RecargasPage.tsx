@@ -27,15 +27,10 @@ import type {
 } from "../types";
 import { Badge } from "../components/ui/StatusBadge";
 import { Button } from "../components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "../components/ui/card";
+import { Card, CardContent } from "../components/ui/card";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Input, NativeSelect } from "../components/ui/input";
+import { Modal } from "../components/ui/Modal";
 
 const PERIOD_PRESETS = [
   { key: "7d", label: "7d", days: 7 },
@@ -150,19 +145,10 @@ function RefillFormModal({
   const [description, setDescription] = useState<string>(refill?.description ?? "");
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !submitting) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, submitting]);
-
   const hasCurrentPrinter = printers.some((item) => String(item.id) === printerId);
   const hasCurrentSupply = supplies.some((item) => String(item.id) === supplyId);
   const activeError = validationError ?? error;
+  const formId = "refill-form";
 
   function handlePrinterChange(nextValue: string) {
     setPrinterId(nextValue);
@@ -210,186 +196,180 @@ function RefillFormModal({
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="refill-form-title"
-      onClick={(event) => {
-        if (!submitting && event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-[2px]"
+    <Modal
+      onClose={onClose}
+      closeDisabled={submitting}
+      title={isEditing ? "Editar recarga" : "Nova recarga"}
+      description={
+        isEditing
+          ? "Atualize os dados do registro selecionado."
+          : "Registre uma recarga ou troca de suprimento realizada."
+      }
+      footer={
+        <>
+          <Button
+            type="button"
+            variant="secondary"
+            className="w-full sm:w-auto"
+            disabled={submitting}
+            onClick={onClose}
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            variant="primary"
+            className="w-full sm:w-auto"
+            disabled={submitting}
+          >
+            {submitting ? "Salvando..." : isEditing ? "Salvar alterações" : "Registrar recarga"}
+          </Button>
+        </>
+      }
     >
-      <Card className="t-panel-reveal w-full max-w-lg max-h-[90dvh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
-        <CardHeader className="flex-col items-start gap-1 shrink-0">
-          <CardTitle id="refill-form-title">
-            {isEditing ? "Editar recarga" : "Nova recarga"}
-          </CardTitle>
-          <CardDescription>
-            {isEditing
-              ? "Atualize os dados do registro selecionado."
-              : "Registre uma recarga ou troca de suprimento realizada."}
-          </CardDescription>
-        </CardHeader>
+      <form id={formId} onSubmit={handleSubmit} className="space-y-4" noValidate>
+        {activeError && (
+          <div
+            role="alert"
+            className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+          >
+            {activeError}
+          </div>
+        )}
 
-        <CardContent className="overflow-y-auto flex-1 min-h-0">
-          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-            {activeError && (
-              <div
-                role="alert"
-                className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
-              >
-                {activeError}
-              </div>
+        <div className="space-y-1.5">
+          <label
+            htmlFor="refill-printer"
+            className="block text-xs font-medium text-[var(--text-secondary)]"
+          >
+            Impressora
+          </label>
+          <NativeSelect
+            id="refill-printer"
+            required
+            disabled={submitting}
+            value={printerId}
+            onChange={(event) => handlePrinterChange(event.target.value)}
+            className="text-base sm:text-[13px]"
+          >
+            {printers.length === 0 && !isEditing && (
+              <option value="">Nenhuma impressora disponível</option>
             )}
+            {isEditing && printerId && !hasCurrentPrinter && (
+              <option value={printerId}>{`Impressora #${printerId}`}</option>
+            )}
+            {printers.map((printer) => (
+              <option key={printer.id} value={String(printer.id)}>
+                {printer.name}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
 
-            <div className="space-y-1.5">
-              <label
-                htmlFor="refill-printer"
-                className="block text-xs font-medium text-[var(--text-secondary)]"
-              >
-                Impressora
-              </label>
-              <NativeSelect
-                id="refill-printer"
-                required
-                disabled={submitting}
-                value={printerId}
-                onChange={(event) => handlePrinterChange(event.target.value)}
-              >
-                {printers.length === 0 && !isEditing && (
-                  <option value="">Nenhuma impressora disponível</option>
-                )}
-                {isEditing && printerId && !hasCurrentPrinter && (
-                  <option value={printerId}>{`Impressora #${printerId}`}</option>
-                )}
-                {printers.map((printer) => (
-                  <option key={printer.id} value={String(printer.id)}>
-                    {printer.name}
-                  </option>
-                ))}
-              </NativeSelect>
-            </div>
+        <div className="space-y-1.5">
+          <label
+            htmlFor="refill-supply"
+            className="block text-xs font-medium text-[var(--text-secondary)]"
+          >
+            Suprimento
+          </label>
+          <NativeSelect
+            id="refill-supply"
+            required
+            disabled={submitting}
+            value={supplyId}
+            onChange={(event) => {
+              setSupplyId(event.target.value);
+              setSupplyTouched(true);
+              if (validationError) setValidationError(null);
+            }}
+            className="text-base sm:text-[13px]"
+          >
+            {supplies.length === 0 && !isEditing && (
+              <option value="">Nenhum suprimento disponível</option>
+            )}
+            {isEditing && supplyId && !hasCurrentSupply && (
+              <option value={supplyId}>{`Suprimento #${supplyId}`}</option>
+            )}
+            {supplies.map((supply) => (
+              <option key={supply.id} value={String(supply.id)}>
+                {supply.brand ? `${supply.name} (${supply.brand})` : supply.name}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
 
-            <div className="space-y-1.5">
-              <label
-                htmlFor="refill-supply"
-                className="block text-xs font-medium text-[var(--text-secondary)]"
-              >
-                Suprimento
-              </label>
-              <NativeSelect
-                id="refill-supply"
-                required
-                disabled={submitting}
-                value={supplyId}
-                onChange={(event) => {
-                  setSupplyId(event.target.value);
-                  setSupplyTouched(true);
-                  if (validationError) setValidationError(null);
-                }}
-              >
-                {supplies.length === 0 && !isEditing && (
-                  <option value="">Nenhum suprimento disponível</option>
-                )}
-                {isEditing && supplyId && !hasCurrentSupply && (
-                  <option value={supplyId}>{`Suprimento #${supplyId}`}</option>
-                )}
-                {supplies.map((supply) => (
-                  <option key={supply.id} value={String(supply.id)}>
-                    {supply.brand ? `${supply.name} (${supply.brand})` : supply.name}
-                  </option>
-                ))}
-              </NativeSelect>
-            </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="space-y-1.5">
+            <label
+              htmlFor="refill-date"
+              className="block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Data
+            </label>
+            <Input
+              id="refill-date"
+              type="date"
+              required
+              disabled={submitting}
+              className="tabular-nums text-base sm:text-[13px]"
+              value={date}
+              onChange={(event) => {
+                setDate(event.target.value);
+                if (validationError) setValidationError(null);
+              }}
+            />
+          </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="refill-date"
-                  className="block text-xs font-medium text-[var(--text-secondary)]"
-                >
-                  Data
-                </label>
-                <Input
-                  id="refill-date"
-                  type="date"
-                  required
-                  disabled={submitting}
-                  className="tabular-nums"
-                  value={date}
-                  onChange={(event) => {
-                    setDate(event.target.value);
-                    if (validationError) setValidationError(null);
-                  }}
-                />
-              </div>
+          <div className="space-y-1.5">
+            <label
+              htmlFor="refill-event-type"
+              className="block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Tipo de evento
+            </label>
+            <Input
+              id="refill-event-type"
+              type="text"
+              list="refill-event-type-options"
+              required
+              disabled={submitting}
+              placeholder="Ex.: Recarga"
+              value={eventType}
+              onChange={(event) => {
+                setEventType(event.target.value);
+                if (validationError) setValidationError(null);
+              }}
+              className="text-base sm:text-[13px]"
+            />
+            <datalist id="refill-event-type-options">
+              {EVENT_TYPE_SUGGESTIONS.map((option) => (
+                <option key={option} value={option} />
+              ))}
+            </datalist>
+          </div>
+        </div>
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="refill-event-type"
-                  className="block text-xs font-medium text-[var(--text-secondary)]"
-                >
-                  Tipo de evento
-                </label>
-                <Input
-                  id="refill-event-type"
-                  type="text"
-                  list="refill-event-type-options"
-                  required
-                  disabled={submitting}
-                  placeholder="Ex.: Recarga"
-                  value={eventType}
-                  onChange={(event) => {
-                    setEventType(event.target.value);
-                    if (validationError) setValidationError(null);
-                  }}
-                />
-                <datalist id="refill-event-type-options">
-                  {EVENT_TYPE_SUGGESTIONS.map((option) => (
-                    <option key={option} value={option} />
-                  ))}
-                </datalist>
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="refill-description"
-                className="block text-xs font-medium text-[var(--text-secondary)]"
-              >
-                Observação
-              </label>
-              <textarea
-                id="refill-description"
-                rows={3}
-                disabled={submitting}
-                placeholder="Observação opcional sobre a recarga"
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-                className="w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors outline-none resize-y focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
-              />
-            </div>
-
-            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
-              <Button
-                type="button"
-                variant="secondary"
-                className="w-full sm:w-auto"
-                disabled={submitting}
-                onClick={onClose}
-              >
-                Cancelar
-              </Button>
-              <Button type="submit" variant="primary" className="w-full sm:w-auto" disabled={submitting}>
-                {submitting ? "Salvando..." : isEditing ? "Salvar alterações" : "Registrar recarga"}
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
+        <div className="space-y-1.5">
+          <label
+            htmlFor="refill-description"
+            className="block text-xs font-medium text-[var(--text-secondary)]"
+          >
+            Observação
+          </label>
+          <textarea
+            id="refill-description"
+            rows={3}
+            disabled={submitting}
+            placeholder="Observação opcional sobre a recarga"
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            className="w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-base sm:text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors outline-none resize-y focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
+          />
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -410,74 +390,53 @@ function DeleteRefillModal({
   onClose,
   onConfirm,
 }: DeleteRefillModalProps) {
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !deleting) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, deleting]);
-
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="refill-delete-title"
-      onClick={(event) => {
-        if (!deleting && event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-[2px]"
+    <Modal
+      size="sm"
+      onClose={onClose}
+      closeDisabled={deleting}
+      title="Excluir registro de recarga"
+      footer={
+        <>
+          <Button
+            type="button"
+            variant="secondary"
+            className="w-full sm:w-auto"
+            disabled={deleting}
+            onClick={onClose}
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            className="w-full sm:w-auto"
+            disabled={deleting}
+            onClick={onConfirm}
+          >
+            {deleting ? "Excluindo..." : "Excluir"}
+          </Button>
+        </>
+      }
     >
-      <Card className="t-panel-reveal w-full max-w-lg max-h-[90dvh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
-        <CardHeader className="flex-col items-start gap-1 shrink-0">
-          <CardTitle id="refill-delete-title">Excluir registro de recarga</CardTitle>
-          <CardDescription>
-            Tem certeza que deseja excluir a recarga de{" "}
-            <span className="font-medium text-[var(--text-primary)]">{printerName}</span> em{" "}
-            <span className="font-medium text-[var(--text-primary)] tabular-nums">
-              {formatDateBr(refill.date)}
-            </span>
-            ? Esta ação não pode ser desfeita.
-          </CardDescription>
-        </CardHeader>
+      <p className="text-[13px] text-[var(--text-secondary)]">
+        Tem certeza que deseja excluir a recarga de{" "}
+        <span className="font-medium text-[var(--text-primary)]">{printerName}</span> em{" "}
+        <span className="font-medium text-[var(--text-primary)] tabular-nums">
+          {formatDateBr(refill.date)}
+        </span>
+        ? Esta ação não pode ser desfeita.
+      </p>
 
-        <CardContent className="overflow-y-auto flex-1 min-h-0 space-y-4">
-          {error && (
-            <div
-              role="alert"
-              className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
-            >
-              {error}
-            </div>
-          )}
-
-          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              className="w-full sm:w-auto"
-              disabled={deleting}
-              onClick={onClose}
-            >
-              Cancelar
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              className="w-full sm:w-auto"
-              disabled={deleting}
-              onClick={onConfirm}
-            >
-              {deleting ? "Excluindo..." : "Excluir"}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+      {error && (
+        <div
+          role="alert"
+          className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+        >
+          {error}
+        </div>
+      )}
+    </Modal>
   );
 }
 

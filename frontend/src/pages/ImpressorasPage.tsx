@@ -40,9 +40,10 @@ import type {
 import { AutocompleteInput, type AutocompleteOption } from "../components/ui/AutocompleteInput";
 import { CopyableIp, CopyableText } from "../components/ui/CopyableText";
 import { EmptyState } from "../components/ui/EmptyState";
+import { Modal } from "../components/ui/Modal";
 import { Badge, type StatusTone } from "../components/ui/StatusBadge";
 import { Button } from "../components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
+import { Card, CardContent } from "../components/ui/card";
 import { Input, NativeSelect } from "../components/ui/input";
 import { VisitFormModal } from "../components/visits/VisitFormModal";
 
@@ -69,7 +70,7 @@ const STATUS_TONES: Record<string, StatusTone> = {
 };
 
 const TEXTAREA_CLASSES =
-  "w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors outline-none resize-y focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50";
+  "w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-base sm:text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors outline-none resize-y focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50";
 
 const EMPTY_SUGGESTIONS: PrinterSuggestionsResponse = {
   brands: [],
@@ -506,16 +507,6 @@ function PrinterFormModal({
   const [forecast, setForecast] = useState(printer?.forecast?.slice(0, 10) ?? "");
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented && !submitting) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, submitting]);
-
   const brandOptions = useMemo<AutocompleteOption[]>(
     () =>
       suggestions.brands.map((item) => ({
@@ -631,437 +622,442 @@ function PrinterFormModal({
     });
   }
 
+  const formId = "printer-form";
+
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="printer-form-title"
-      onClick={(event) => {
-        if (!submitting && event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-[2px]"
+    <Modal
+      onClose={onClose}
+      closeDisabled={submitting}
+      title={isEditing ? "Editar impressora" : "Nova impressora"}
+      description={
+        isEditing
+          ? "Atualize os dados e vínculos da impressora selecionada."
+          : "Cadastre uma impressora e vincule departamento, suprimento e status."
+      }
+      footer={
+        <>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={submitting}
+            onClick={onClose}
+            className="w-full sm:w-auto"
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            variant="primary"
+            disabled={submitting || missingDependencies}
+            className="w-full sm:w-auto"
+          >
+            {submitting
+              ? "Salvando..."
+              : isEditing
+                ? "Salvar alterações"
+                : "Criar impressora"}
+          </Button>
+        </>
+      }
     >
-      <Card className="t-panel-reveal w-full max-w-lg max-h-[90dvh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
-        <CardHeader className="flex-col items-start gap-1 shrink-0">
-          <CardTitle id="printer-form-title">
-            {isEditing ? "Editar impressora" : "Nova impressora"}
-          </CardTitle>
-          <CardDescription>
-            {isEditing
-              ? "Atualize os dados e vínculos da impressora selecionada."
-              : "Cadastre uma impressora e vincule departamento, suprimento e status."}
-          </CardDescription>
-        </CardHeader>
+      <form id={formId} onSubmit={handleSubmit} className="space-y-3.5" noValidate>
+        {activeError && (
+          <div
+            role="alert"
+            className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+          >
+            {activeError}
+          </div>
+        )}
 
-        <form onSubmit={handleSubmit} className="flex flex-col min-h-0 flex-1" noValidate>
-          <CardContent className="overflow-y-auto space-y-4">
-            {activeError && (
-              <div
-                role="alert"
-                className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+        {missingDependencies && (
+          <div
+            role="status"
+            className="rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-warn-bg)] text-[var(--status-warn)]"
+          >
+            É necessário ter ao menos um departamento, suprimento e status cadastrados para
+            salvar.
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="space-y-1.5 sm:col-span-2">
+            <label
+              htmlFor="printer-name"
+              className="block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Nome
+            </label>
+            <Input
+              id="printer-name"
+              type="text"
+              required
+              disabled={submitting}
+              placeholder="Ex.: Impressora RH-01"
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value);
+                if (validationError) setValidationError(null);
+              }}
+              className="text-base sm:text-[13px]"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="printer-brand"
+              className="block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Marca
+            </label>
+            <AutocompleteInput
+              id="printer-brand"
+              options={brandOptions}
+              value={brand}
+              onChange={(nextValue) => {
+                setBrand(nextValue);
+                if (validationError) setValidationError(null);
+              }}
+              required
+              disabled={submitting}
+              allowCreateHint
+              showCount
+              placeholder="Ex.: HP"
+              inputClassName="text-base sm:text-[13px]"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="printer-model"
+              className="block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Modelo
+            </label>
+            <AutocompleteInput
+              id="printer-model"
+              options={modelOptions}
+              value={model}
+              onChange={(nextValue) => {
+                setModel(nextValue);
+                if (validationError) setValidationError(null);
+              }}
+              onSelect={(option) => {
+                if (!brand.trim() && option.meta?.brand) {
+                  setBrand(option.meta.brand);
+                }
+                if (validationError) setValidationError(null);
+              }}
+              required
+              disabled={submitting}
+              allowCreateHint
+              showCount
+              placeholder="Ex.: LaserJet M404dn"
+              inputClassName="text-base sm:text-[13px]"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="printer-connection-mode"
+                className="block text-xs font-medium text-[var(--text-secondary)]"
               >
-                {activeError}
-              </div>
-            )}
+                Modo de conexão
+              </label>
+              {connectionModeChanged && (
+                <Badge tone="warn" className="t-text-swap py-0 text-[10px] font-medium">
+                  Alterado
+                </Badge>
+              )}
+            </div>
+            <NativeSelect
+              id="printer-connection-mode"
+              disabled={submitting}
+              value={connectionType}
+              onChange={(event) => {
+                setConnectionType(event.target.value as PrinterConnectionType);
+                if (validationError) setValidationError(null);
+              }}
+              className={cn(
+                "text-base sm:text-[13px]",
+                connectionModeChanged &&
+                  "border-[var(--status-warn)] focus-visible:border-[var(--status-warn)] focus-visible:ring-[var(--status-warn)]/20"
+              )}
+            >
+              {CONNECTION_MODE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
 
-            {missingDependencies && (
-              <div
-                role="status"
-                className="rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-warn-bg)] text-[var(--status-warn)]"
-              >
-                É necessário ter ao menos um departamento, suprimento e status cadastrados para
-                salvar.
-              </div>
-            )}
+          <div className="space-y-1.5">
+            <label
+              htmlFor="printer-status"
+              className="block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Status
+            </label>
+            <NativeSelect
+              id="printer-status"
+              required
+              disabled={submitting || statusOptions.length === 0}
+              value={statusId}
+              onChange={(event) => {
+                setStatusId(event.target.value);
+                if (validationError) setValidationError(null);
+              }}
+              className="text-base sm:text-[13px]"
+            >
+              {statusOptions.length === 0 ? (
+                <option value="">Nenhum status disponível</option>
+              ) : (
+                statusOptions.map((st) => (
+                  <option key={st.id} value={String(st.id)}>
+                    {st.status}
+                  </option>
+                ))
+              )}
+            </NativeSelect>
+          </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div className="space-y-1.5 sm:col-span-2">
+          {connectionModeChanged && (
+            <div
+              key={`${originalConnectionType}-${connectionType}`}
+              role="status"
+              className="t-panel-reveal sm:col-span-2 flex items-start gap-2 rounded-lg border border-[var(--status-warn)]/30 bg-[var(--status-warn-bg)] px-3 py-2 text-xs text-[var(--status-warn)]"
+            >
+              <ArrowRightLeft className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
+              <div className="space-y-0.5 min-w-0">
+                <p className="font-medium leading-snug">
+                  Alterando conexão: {CONNECTION_MODE_LABELS[originalConnectionType]} →{" "}
+                  {CONNECTION_MODE_LABELS[connectionType]}
+                </p>
+                <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
+                  {connectionChangeImpact}
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div key={connectionType} className="t-panel-reveal sm:col-span-2">
+            {connectionType === "network" && (
+              <div className="space-y-1.5">
                 <label
-                  htmlFor="printer-name"
+                  htmlFor="printer-ip"
                   className="block text-xs font-medium text-[var(--text-secondary)]"
                 >
-                  Nome
+                  IP
                 </label>
                 <Input
-                  id="printer-name"
+                  id="printer-ip"
                   type="text"
-                  autoFocus
+                  inputMode="decimal"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   required
                   disabled={submitting}
-                  placeholder="Ex.: Impressora RH-01"
-                  value={name}
+                  placeholder="Ex.: 192.168.0.50"
+                  value={ip}
                   onChange={(event) => {
-                    setName(event.target.value);
+                    setIp(event.target.value);
                     if (validationError) setValidationError(null);
                   }}
+                  className="font-mono tabular-nums text-base sm:text-[13px]"
                 />
               </div>
+            )}
 
+            {connectionType === "shared" && (
               <div className="space-y-1.5">
-                <label
-                  htmlFor="printer-brand"
-                  className="block text-xs font-medium text-[var(--text-secondary)]"
-                >
-                  Marca
-                </label>
-                <AutocompleteInput
-                  id="printer-brand"
-                  options={brandOptions}
-                  value={brand}
-                  onChange={(nextValue) => {
-                    setBrand(nextValue);
-                    if (validationError) setValidationError(null);
-                  }}
-                  required
-                  disabled={submitting}
-                  allowCreateHint
-                  showCount
-                  placeholder="Ex.: HP"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="printer-model"
-                  className="block text-xs font-medium text-[var(--text-secondary)]"
-                >
-                  Modelo
-                </label>
-                <AutocompleteInput
-                  id="printer-model"
-                  options={modelOptions}
-                  value={model}
-                  onChange={(nextValue) => {
-                    setModel(nextValue);
-                    if (validationError) setValidationError(null);
-                  }}
-                  onSelect={(option) => {
-                    if (!brand.trim() && option.meta?.brand) {
-                      setBrand(option.meta.brand);
-                    }
-                    if (validationError) setValidationError(null);
-                  }}
-                  required
-                  disabled={submitting}
-                  allowCreateHint
-                  showCount
-                  placeholder="Ex.: LaserJet M404dn"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="printer-connection-mode"
-                    className="block text-xs font-medium text-[var(--text-secondary)]"
-                  >
-                    Modo de conexão
-                  </label>
-                  {connectionModeChanged && (
-                    <Badge tone="warn" className="t-text-swap py-0 text-[10px] font-medium">
-                      Alterado
-                    </Badge>
-                  )}
-                </div>
-                <NativeSelect
-                  id="printer-connection-mode"
-                  disabled={submitting}
-                  value={connectionType}
-                  onChange={(event) => {
-                    setConnectionType(event.target.value as PrinterConnectionType);
-                    if (validationError) setValidationError(null);
-                  }}
-                  className={cn(
-                    connectionModeChanged &&
-                      "border-[var(--status-warn)] focus-visible:border-[var(--status-warn)] focus-visible:ring-[var(--status-warn)]/20"
-                  )}
-                >
-                  {CONNECTION_MODE_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </NativeSelect>
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="printer-status"
-                  className="block text-xs font-medium text-[var(--text-secondary)]"
-                >
-                  Status
-                </label>
-                <NativeSelect
-                  id="printer-status"
-                  required
-                  disabled={submitting || statusOptions.length === 0}
-                  value={statusId}
-                  onChange={(event) => {
-                    setStatusId(event.target.value);
-                    if (validationError) setValidationError(null);
-                  }}
-                >
-                  {statusOptions.length === 0 ? (
-                    <option value="">Nenhum status disponível</option>
-                  ) : (
-                    statusOptions.map((st) => (
-                      <option key={st.id} value={String(st.id)}>
-                        {st.status}
-                      </option>
-                    ))
-                  )}
-                </NativeSelect>
-              </div>
-
-              {connectionModeChanged && (
-                <div
-                  key={`${originalConnectionType}-${connectionType}`}
-                  role="status"
-                  className="t-panel-reveal sm:col-span-2 flex items-start gap-2 rounded-lg border border-[var(--status-warn)]/30 bg-[var(--status-warn-bg)] px-3 py-2 text-xs text-[var(--status-warn)]"
-                >
-                  <ArrowRightLeft className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
-                  <div className="space-y-0.5 min-w-0">
-                    <p className="font-medium leading-snug">
-                      Alterando conexão: {CONNECTION_MODE_LABELS[originalConnectionType]} →{" "}
-                      {CONNECTION_MODE_LABELS[connectionType]}
-                    </p>
-                    <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
-                      {connectionChangeImpact}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              <div key={connectionType} className="t-panel-reveal sm:col-span-2">
-                {connectionType === "network" && (
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="printer-ip"
-                      className="block text-xs font-medium text-[var(--text-secondary)]"
-                    >
-                      IP
-                    </label>
-                    <Input
-                      id="printer-ip"
-                      type="text"
-                      required
-                      disabled={submitting}
-                      placeholder="Ex.: 192.168.0.50"
-                      value={ip}
-                      onChange={(event) => {
-                        setIp(event.target.value);
-                        if (validationError) setValidationError(null);
-                      }}
-                      className="font-mono tabular-nums"
-                    />
-                  </div>
-                )}
-
-                {connectionType === "shared" && (
-                  <div className="space-y-1.5">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                      <div className="space-y-1.5">
-                        <label
-                          htmlFor="printer-host-name"
-                          className="block text-xs font-medium text-[var(--text-secondary)]"
-                        >
-                          Nome da máquina
-                        </label>
-                        <Input
-                          id="printer-host-name"
-                          type="text"
-                          disabled={submitting}
-                          aria-describedby="printer-shared-hint"
-                          placeholder="Ex.: PC-FINANCEIRO"
-                          value={hostName}
-                          onChange={(event) => {
-                            setHostName(event.target.value);
-                            if (validationError) setValidationError(null);
-                          }}
-                        />
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <label
-                          htmlFor="printer-ip"
-                          className="block text-xs font-medium text-[var(--text-secondary)]"
-                        >
-                          IP do computador (opcional se DHCP)
-                        </label>
-                        <Input
-                          id="printer-ip"
-                          type="text"
-                          disabled={submitting}
-                          aria-describedby="printer-shared-hint"
-                          placeholder="Ex.: 192.168.0.42"
-                          value={ip}
-                          onChange={(event) => {
-                            setIp(event.target.value);
-                            if (validationError) setValidationError(null);
-                          }}
-                          className="font-mono tabular-nums"
-                        />
-                      </div>
-                    </div>
-
-                    <p id="printer-shared-hint" className="text-[11px] text-[var(--text-muted)]">
-                      Basta preencher ao menos um dos dois campos acima.
-                    </p>
-                  </div>
-                )}
-
-                {connectionType === "local" && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
                     <label
                       htmlFor="printer-host-name"
                       className="block text-xs font-medium text-[var(--text-secondary)]"
                     >
-                      Estação / PC (opcional)
+                      Nome da máquina
                     </label>
                     <Input
                       id="printer-host-name"
                       type="text"
                       disabled={submitting}
-                      aria-describedby="printer-local-hint"
-                      placeholder="Ex.: PC-RECEPCAO-01"
+                      aria-describedby="printer-shared-hint"
+                      placeholder="Ex.: PC-FINANCEIRO"
                       value={hostName}
                       onChange={(event) => {
                         setHostName(event.target.value);
                         if (validationError) setValidationError(null);
                       }}
+                      className="text-base sm:text-[13px]"
                     />
-                    <p id="printer-local-hint" className="text-[11px] text-[var(--text-muted)]">
-                      O campo de IP não se aplica a impressoras locais (USB).
-                    </p>
                   </div>
-                )}
-              </div>
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="printer-department"
-                  className="block text-xs font-medium text-[var(--text-secondary)]"
-                >
-                  Departamento
-                </label>
-                <NativeSelect
-                  id="printer-department"
-                  required
-                  disabled={submitting || departmentOptions.length === 0}
-                  value={departmentId}
-                  onChange={(event) => {
-                    setDepartmentId(event.target.value);
-                    if (validationError) setValidationError(null);
-                  }}
-                >
-                  {departmentOptions.length === 0 ? (
-                    <option value="">Nenhum departamento disponível</option>
-                  ) : (
-                    departmentOptions.map((dept) => (
-                      <option key={dept.id} value={String(dept.id)}>
-                        {dept.name}
-                      </option>
-                    ))
-                  )}
-                </NativeSelect>
-              </div>
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="printer-ip"
+                      className="block text-xs font-medium text-[var(--text-secondary)]"
+                    >
+                      IP do computador (opcional se DHCP)
+                    </label>
+                    <Input
+                      id="printer-ip"
+                      type="text"
+                      inputMode="decimal"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      disabled={submitting}
+                      aria-describedby="printer-shared-hint"
+                      placeholder="Ex.: 192.168.0.42"
+                      value={ip}
+                      onChange={(event) => {
+                        setIp(event.target.value);
+                        if (validationError) setValidationError(null);
+                      }}
+                      className="font-mono tabular-nums text-base sm:text-[13px]"
+                    />
+                  </div>
+                </div>
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="printer-supply"
-                  className="block text-xs font-medium text-[var(--text-secondary)]"
-                >
-                  Suprimento
-                </label>
-                <NativeSelect
-                  id="printer-supply"
-                  required
-                  disabled={submitting || supplyOptions.length === 0}
-                  value={supplyId}
-                  onChange={(event) => {
-                    setSupplyId(event.target.value);
-                    if (validationError) setValidationError(null);
-                  }}
-                >
-                  {supplyOptions.length === 0 ? (
-                    <option value="">Nenhum suprimento disponível</option>
-                  ) : (
-                    supplyOptions.map((supply) => (
-                      <option key={supply.id} value={String(supply.id)}>
-                        {supply.name}
-                      </option>
-                    ))
-                  )}
-                </NativeSelect>
-              </div>
-
-              <div className="space-y-1.5 sm:col-span-2">
-                <label
-                  htmlFor="printer-description"
-                  className="block text-xs font-medium text-[var(--text-secondary)]"
-                >
-                  Descrição
-                </label>
-                <textarea
-                  id="printer-description"
-                  rows={3}
-                  disabled={submitting}
-                  placeholder="Localização exata ou observação opcional"
-                  value={description}
-                  onChange={(event) => setDescription(event.target.value)}
-                  className={TEXTAREA_CLASSES}
-                />
-              </div>
-
-              <div className="space-y-1.5 sm:col-span-2">
-                <label
-                  htmlFor="printer-forecast"
-                  className="block text-xs font-medium text-[var(--text-secondary)]"
-                >
-                  Estimativa de próxima recarga (opcional)
-                </label>
-                <Input
-                  id="printer-forecast"
-                  type="date"
-                  disabled={submitting}
-                  value={forecast}
-                  onChange={(event) => setForecast(event.target.value)}
-                />
-                <p className="text-[11px] leading-snug text-[var(--text-muted)]">
-                  Usada como previsão até que 3 recargas sejam registradas.
+                <p id="printer-shared-hint" className="text-[11px] text-[var(--text-muted)]">
+                  Basta preencher ao menos um dos dois campos acima.
                 </p>
               </div>
-            </div>
-          </CardContent>
+            )}
 
-          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 px-4 py-3 sm:px-5 sm:py-3.5 border-t border-[var(--border-subtle)] shrink-0">
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={submitting}
-              onClick={onClose}
-              className="w-full sm:w-auto"
-            >
-              Cancelar
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={submitting || missingDependencies}
-              className="w-full sm:w-auto"
-            >
-              {submitting
-                ? "Salvando..."
-                : isEditing
-                  ? "Salvar alterações"
-                  : "Criar impressora"}
-            </Button>
+            {connectionType === "local" && (
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="printer-host-name"
+                  className="block text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  Estação / PC (opcional)
+                </label>
+                <Input
+                  id="printer-host-name"
+                  type="text"
+                  disabled={submitting}
+                  aria-describedby="printer-local-hint"
+                  placeholder="Ex.: PC-RECEPCAO-01"
+                  value={hostName}
+                  onChange={(event) => {
+                    setHostName(event.target.value);
+                    if (validationError) setValidationError(null);
+                  }}
+                  className="text-base sm:text-[13px]"
+                />
+                <p id="printer-local-hint" className="text-[11px] text-[var(--text-muted)]">
+                  O campo de IP não se aplica a impressoras locais (USB).
+                </p>
+              </div>
+            )}
           </div>
-        </form>
-      </Card>
-    </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="printer-department"
+              className="block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Departamento
+            </label>
+            <NativeSelect
+              id="printer-department"
+              required
+              disabled={submitting || departmentOptions.length === 0}
+              value={departmentId}
+              onChange={(event) => {
+                setDepartmentId(event.target.value);
+                if (validationError) setValidationError(null);
+              }}
+              className="text-base sm:text-[13px]"
+            >
+              {departmentOptions.length === 0 ? (
+                <option value="">Nenhum departamento disponível</option>
+              ) : (
+                departmentOptions.map((dept) => (
+                  <option key={dept.id} value={String(dept.id)}>
+                    {dept.name}
+                  </option>
+                ))
+              )}
+            </NativeSelect>
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="printer-supply"
+              className="block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Suprimento
+            </label>
+            <NativeSelect
+              id="printer-supply"
+              required
+              disabled={submitting || supplyOptions.length === 0}
+              value={supplyId}
+              onChange={(event) => {
+                setSupplyId(event.target.value);
+                if (validationError) setValidationError(null);
+              }}
+              className="text-base sm:text-[13px]"
+            >
+              {supplyOptions.length === 0 ? (
+                <option value="">Nenhum suprimento disponível</option>
+              ) : (
+                supplyOptions.map((supply) => (
+                  <option key={supply.id} value={String(supply.id)}>
+                    {supply.name}
+                  </option>
+                ))
+              )}
+            </NativeSelect>
+          </div>
+
+          <div className="space-y-1.5 sm:col-span-2">
+            <label
+              htmlFor="printer-description"
+              className="block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Descrição
+            </label>
+            <textarea
+              id="printer-description"
+              rows={3}
+              disabled={submitting}
+              placeholder="Localização exata ou observação opcional"
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              className={TEXTAREA_CLASSES}
+            />
+          </div>
+
+          <div className="space-y-1.5 sm:col-span-2">
+            <label
+              htmlFor="printer-forecast"
+              className="block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Estimativa de próxima recarga (opcional)
+            </label>
+            <Input
+              id="printer-forecast"
+              type="date"
+              disabled={submitting}
+              value={forecast}
+              onChange={(event) => setForecast(event.target.value)}
+              className="text-base sm:text-[13px]"
+            />
+            <p className="text-[11px] leading-snug text-[var(--text-muted)]">
+              Usada como previsão até que 3 recargas sejam registradas.
+            </p>
+          </div>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -1080,50 +1076,14 @@ function DeletePrinterModal({
   onClose,
   onConfirm,
 }: DeletePrinterModalProps) {
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !deleting) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, deleting]);
-
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="printer-delete-title"
-      onClick={(event) => {
-        if (!deleting && event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-[2px]"
-    >
-      <Card className="t-panel-reveal w-full max-w-lg max-h-[90dvh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
-        <CardHeader className="flex-col items-start gap-1 shrink-0">
-          <CardTitle id="printer-delete-title">Excluir impressora</CardTitle>
-          <CardDescription>
-            Tem certeza que deseja excluir{" "}
-            <span className="font-medium text-[var(--text-primary)]">{printer.name}</span>? Esta
-            ação não pode ser desfeita.
-          </CardDescription>
-        </CardHeader>
-
-        <CardContent className="overflow-y-auto space-y-4">
-          {error && (
-            <div
-              role="alert"
-              className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
-            >
-              {error}
-            </div>
-          )}
-        </CardContent>
-
-        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 px-4 py-3 sm:px-5 sm:py-3.5 border-t border-[var(--border-subtle)] shrink-0">
+    <Modal
+      size="sm"
+      onClose={onClose}
+      closeDisabled={deleting}
+      title="Excluir impressora"
+      footer={
+        <>
           <Button
             type="button"
             variant="secondary"
@@ -1142,9 +1102,24 @@ function DeletePrinterModal({
           >
             {deleting ? "Excluindo..." : "Excluir"}
           </Button>
+        </>
+      }
+    >
+      <p className="text-[13px] text-[var(--text-secondary)]">
+        Tem certeza que deseja excluir{" "}
+        <span className="font-medium text-[var(--text-primary)]">{printer.name}</span>? Esta ação
+        não pode ser desfeita.
+      </p>
+
+      {error && (
+        <div
+          role="alert"
+          className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+        >
+          {error}
         </div>
-      </Card>
-    </div>
+      )}
+    </Modal>
   );
 }
 

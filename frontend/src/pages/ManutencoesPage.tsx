@@ -5,7 +5,6 @@ import {
   useRef,
   useState,
   type FormEvent,
-  type ReactNode,
 } from "react";
 import { Check, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { isPreviewMode } from "../config/env";
@@ -52,8 +51,9 @@ import {
 } from "../lib/visits";
 import { UnderlineTabs } from "../components/ui/Tabs";
 import { Button } from "../components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
+import { Card, CardContent } from "../components/ui/card";
 import { Input, NativeSelect } from "../components/ui/input";
+import { Modal } from "../components/ui/Modal";
 
 type TabKey = "maintenance" | "trash" | "visits";
 type PeriodPresetKey = "7d" | "30d" | "90d";
@@ -72,7 +72,7 @@ const MAINTENANCE_TYPE_SUGGESTIONS = [
 ] as const;
 
 const TEXTAREA_CLASSES =
-  "w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 min-h-20 resize-y text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors outline-none focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50";
+  "w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 min-h-20 resize-y text-base sm:text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors outline-none focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50";
 
 function daysAgoIso(days: number): string {
   const date = new Date();
@@ -108,56 +108,6 @@ function getErrorMessage(err: unknown, fallback: string): string {
     return err.detail;
   }
   return fallback;
-}
-
-interface ModalDialogProps {
-  titleId: string;
-  title: string;
-  description?: string;
-  disabled?: boolean;
-  onClose: () => void;
-  children: ReactNode;
-}
-
-function ModalDialog({
-  titleId,
-  title,
-  description,
-  disabled = false,
-  onClose,
-  children,
-}: ModalDialogProps) {
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !disabled) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [disabled, onClose]);
-
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      onClick={(event) => {
-        if (!disabled && event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-[2px]"
-    >
-      <Card className="t-panel-reveal w-full max-w-lg max-h-[90dvh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
-        <CardHeader className="flex-col items-start gap-1 shrink-0">
-          <CardTitle id={titleId}>{title}</CardTitle>
-          {description && <CardDescription>{description}</CardDescription>}
-        </CardHeader>
-        <CardContent className="overflow-y-auto flex-1 min-h-0">{children}</CardContent>
-      </Card>
-    </div>
-  );
 }
 
 interface VisitsPanelProps {
@@ -701,23 +651,13 @@ function VisitsPanel({ printers, printerById, canManage }: VisitsPanelProps) {
       )}
 
       {canManage && deletingVisit && (
-        <ModalDialog
-          titleId="delete-visit-modal-title"
-          title="Excluir visita"
-          description={`Tem certeza que deseja excluir a visita (${printerById.get(deletingVisit.printer_id)?.name ?? `Impressora #${deletingVisit.printer_id}`} em ${formatDateBr(deletingVisit.visit_date)})? Esta ação não pode ser desfeita.`}
-          disabled={deleteSubmitting}
+        <Modal
+          size="sm"
           onClose={closeDelete}
-        >
-          <div className="space-y-4">
-            {deleteError && (
-              <div
-                role="alert"
-                className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
-              >
-                {deleteError}
-              </div>
-            )}
-            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+          closeDisabled={deleteSubmitting}
+          title="Excluir visita"
+          footer={
+            <>
               <Button
                 type="button"
                 variant="secondary"
@@ -736,9 +676,30 @@ function VisitsPanel({ printers, printerById, canManage }: VisitsPanelProps) {
               >
                 {deleteSubmitting ? "Excluindo..." : "Excluir"}
               </Button>
+            </>
+          }
+        >
+          <p className="text-[13px] text-[var(--text-secondary)]">
+            Tem certeza que deseja excluir a visita (
+            <span className="font-medium text-[var(--text-primary)]">
+              {printerById.get(deletingVisit.printer_id)?.name ??
+                `Impressora #${deletingVisit.printer_id}`}
+            </span>{" "}
+            em{" "}
+            <span className="font-medium text-[var(--text-primary)] tabular-nums">
+              {formatDateBr(deletingVisit.visit_date)}
+            </span>
+            )? Esta ação não pode ser desfeita.
+          </p>
+          {deleteError && (
+            <div
+              role="alert"
+              className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+            >
+              {deleteError}
             </div>
-          </div>
-        </ModalDialog>
+          )}
+        </Modal>
       )}
     </div>
   );
@@ -2042,14 +2003,40 @@ export function ManutencoesPage() {
       )}
 
       {maintenanceModalOpen && (
-        <ModalDialog
-          titleId="maintenance-modal-title"
+        <Modal
+          onClose={closeMaintenanceModal}
+          closeDisabled={maintenanceSubmitting}
           title={editingMaintenance ? "Editar manutenção" : "Nova manutenção"}
           description="Registre a intervenção técnica realizada na impressora."
-          disabled={maintenanceSubmitting}
-          onClose={closeMaintenanceModal}
+          footer={
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                className="w-full sm:w-auto"
+                disabled={maintenanceSubmitting}
+                onClick={closeMaintenanceModal}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                form="maintenance-form"
+                variant="primary"
+                className="w-full sm:w-auto"
+                disabled={maintenanceSubmitting || (!editingMaintenance && printers.length === 0)}
+              >
+                {maintenanceSubmitting ? "Salvando..." : "Salvar"}
+              </Button>
+            </>
+          }
         >
-          <form onSubmit={handleMaintenanceSubmit} className="space-y-4" noValidate>
+          <form
+            id="maintenance-form"
+            onSubmit={handleMaintenanceSubmit}
+            className="space-y-4"
+            noValidate
+          >
             {maintenanceFormError && (
               <div
                 role="alert"
@@ -2081,6 +2068,7 @@ export function ManutencoesPage() {
                 disabled={maintenanceSubmitting || (!editingMaintenance && printers.length === 0)}
                 value={maintenancePrinterId}
                 onChange={(event) => setMaintenancePrinterId(event.target.value)}
+                className="text-base sm:text-[13px]"
               >
                 {editingMaintenance &&
                   !printers.some((printer) => printer.id === editingMaintenance.printer_id) && (
@@ -2114,7 +2102,7 @@ export function ManutencoesPage() {
                 disabled={maintenanceSubmitting}
                 value={maintenanceDate}
                 onChange={(event) => setMaintenanceDate(event.target.value)}
-                className="tabular-nums"
+                className="tabular-nums text-base sm:text-[13px]"
               />
             </div>
 
@@ -2134,6 +2122,7 @@ export function ManutencoesPage() {
                 value={maintenanceEventType}
                 onChange={(event) => setMaintenanceEventType(event.target.value)}
                 placeholder="Ex.: Preventiva"
+                className="text-base sm:text-[13px]"
               />
               <datalist id="maintenance-event-type-options">
                 {MAINTENANCE_TYPE_SUGGESTIONS.map((option) => (
@@ -2158,48 +2147,18 @@ export function ManutencoesPage() {
                 className={TEXTAREA_CLASSES}
               />
             </div>
-
-            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
-              <Button
-                type="button"
-                variant="secondary"
-                className="w-full sm:w-auto"
-                disabled={maintenanceSubmitting}
-                onClick={closeMaintenanceModal}
-              >
-                Cancelar
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                className="w-full sm:w-auto"
-                disabled={maintenanceSubmitting || (!editingMaintenance && printers.length === 0)}
-              >
-                {maintenanceSubmitting ? "Salvando..." : "Salvar"}
-              </Button>
-            </div>
           </form>
-        </ModalDialog>
+        </Modal>
       )}
 
       {deletingMaintenance && (
-        <ModalDialog
-          titleId="delete-maintenance-modal-title"
-          title="Excluir manutenção"
-          description={`Tem certeza que deseja excluir o registro de manutenção (${printerById.get(deletingMaintenance.printer_id)?.name ?? `Impressora #${deletingMaintenance.printer_id}`} em ${formatDate(deletingMaintenance.date)})? Esta ação não pode ser desfeita.`}
-          disabled={deleteMaintenanceSubmitting}
+        <Modal
+          size="sm"
           onClose={closeDeleteMaintenanceModal}
-        >
-          <div className="space-y-4">
-            {deleteMaintenanceError && (
-              <div
-                role="alert"
-                className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
-              >
-                {deleteMaintenanceError}
-              </div>
-            )}
-            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+          closeDisabled={deleteMaintenanceSubmitting}
+          title="Excluir manutenção"
+          footer={
+            <>
               <Button
                 type="button"
                 variant="secondary"
@@ -2218,20 +2177,62 @@ export function ManutencoesPage() {
               >
                 {deleteMaintenanceSubmitting ? "Excluindo..." : "Excluir"}
               </Button>
+            </>
+          }
+        >
+          <p className="text-[13px] text-[var(--text-secondary)]">
+            Tem certeza que deseja excluir o registro de manutenção (
+            <span className="font-medium text-[var(--text-primary)]">
+              {printerById.get(deletingMaintenance.printer_id)?.name ??
+                `Impressora #${deletingMaintenance.printer_id}`}
+            </span>{" "}
+            em{" "}
+            <span className="font-medium text-[var(--text-primary)] tabular-nums">
+              {formatDate(deletingMaintenance.date)}
+            </span>
+            )? Esta ação não pode ser desfeita.
+          </p>
+          {deleteMaintenanceError && (
+            <div
+              role="alert"
+              className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+            >
+              {deleteMaintenanceError}
             </div>
-          </div>
-        </ModalDialog>
+          )}
+        </Modal>
       )}
 
       {trashModalOpen && (
-        <ModalDialog
-          titleId="trash-modal-title"
+        <Modal
+          onClose={closeTrashModal}
+          closeDisabled={trashSubmitting}
           title={editingTrash ? "Editar limpeza de lixeira" : "Nova limpeza"}
           description="Informe a data e a impressora em que o reservatório de resíduos foi limpo."
-          disabled={trashSubmitting}
-          onClose={closeTrashModal}
+          footer={
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                className="w-full sm:w-auto"
+                disabled={trashSubmitting}
+                onClick={closeTrashModal}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                form="trash-form"
+                variant="primary"
+                className="w-full sm:w-auto"
+                disabled={trashSubmitting || (!editingTrash && printers.length === 0)}
+              >
+                {trashSubmitting ? "Salvando..." : "Salvar"}
+              </Button>
+            </>
+          }
         >
-          <form onSubmit={handleTrashSubmit} className="space-y-4" noValidate>
+          <form id="trash-form" onSubmit={handleTrashSubmit} className="space-y-4" noValidate>
             {trashFormError && (
               <div
                 role="alert"
@@ -2263,6 +2264,7 @@ export function ManutencoesPage() {
                 disabled={trashSubmitting || (!editingTrash && printers.length === 0)}
                 value={trashPrinterId}
                 onChange={(event) => setTrashPrinterId(event.target.value)}
+                className="text-base sm:text-[13px]"
               >
                 {editingTrash &&
                   !printers.some((printer) => printer.id === editingTrash.printer_id) && (
@@ -2296,7 +2298,7 @@ export function ManutencoesPage() {
                 disabled={trashSubmitting}
                 value={trashDate}
                 onChange={(event) => setTrashDate(event.target.value)}
-                className="tabular-nums"
+                className="tabular-nums text-base sm:text-[13px]"
               />
             </div>
 
@@ -2316,48 +2318,18 @@ export function ManutencoesPage() {
                 className={TEXTAREA_CLASSES}
               />
             </div>
-
-            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
-              <Button
-                type="button"
-                variant="secondary"
-                className="w-full sm:w-auto"
-                disabled={trashSubmitting}
-                onClick={closeTrashModal}
-              >
-                Cancelar
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                className="w-full sm:w-auto"
-                disabled={trashSubmitting || (!editingTrash && printers.length === 0)}
-              >
-                {trashSubmitting ? "Salvando..." : "Salvar"}
-              </Button>
-            </div>
           </form>
-        </ModalDialog>
+        </Modal>
       )}
 
       {deletingTrash && (
-        <ModalDialog
-          titleId="delete-trash-modal-title"
-          title="Excluir registro de limpeza"
-          description={`Tem certeza que deseja excluir o registro de limpeza (${printerById.get(deletingTrash.printer_id)?.name ?? `Impressora #${deletingTrash.printer_id}`} em ${formatDate(deletingTrash.date)})? Esta ação não pode ser desfeita.`}
-          disabled={deleteTrashSubmitting}
+        <Modal
+          size="sm"
           onClose={closeDeleteTrashModal}
-        >
-          <div className="space-y-4">
-            {deleteTrashError && (
-              <div
-                role="alert"
-                className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
-              >
-                {deleteTrashError}
-              </div>
-            )}
-            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+          closeDisabled={deleteTrashSubmitting}
+          title="Excluir registro de limpeza"
+          footer={
+            <>
               <Button
                 type="button"
                 variant="secondary"
@@ -2376,9 +2348,30 @@ export function ManutencoesPage() {
               >
                 {deleteTrashSubmitting ? "Excluindo..." : "Excluir"}
               </Button>
+            </>
+          }
+        >
+          <p className="text-[13px] text-[var(--text-secondary)]">
+            Tem certeza que deseja excluir o registro de limpeza (
+            <span className="font-medium text-[var(--text-primary)]">
+              {printerById.get(deletingTrash.printer_id)?.name ??
+                `Impressora #${deletingTrash.printer_id}`}
+            </span>{" "}
+            em{" "}
+            <span className="font-medium text-[var(--text-primary)] tabular-nums">
+              {formatDate(deletingTrash.date)}
+            </span>
+            )? Esta ação não pode ser desfeita.
+          </p>
+          {deleteTrashError && (
+            <div
+              role="alert"
+              className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+            >
+              {deleteTrashError}
             </div>
-          </div>
-        </ModalDialog>
+          )}
+        </Modal>
       )}
     </div>
   );

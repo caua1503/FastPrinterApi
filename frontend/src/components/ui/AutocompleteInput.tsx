@@ -201,6 +201,7 @@ export function AutocompleteInput({
         event.preventDefault();
         event.stopPropagation();
         event.nativeEvent.stopPropagation();
+        event.nativeEvent.stopImmediatePropagation?.();
         closeDropdown();
       } else if (isOpen) {
         closeDropdown();
