@@ -116,6 +116,8 @@ def main() -> None:
 
     run_env = {**os.environ, "INIT_DB_LANG": "pt"} if args.pt else None
     if not args.no_build:
+        run([*compose_cmd, "stop", "nginx"], env=run_env)
+        run([*compose_cmd, "rm", "-f", "nginx"], env=run_env)
         run([*compose_cmd, "build", "--no-cache"], env=run_env)
         run([*compose_cmd, "up", "-d", "--force-recreate", "--remove-orphans"], env=run_env)
     else:
