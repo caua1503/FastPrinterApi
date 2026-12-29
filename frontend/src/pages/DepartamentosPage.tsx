@@ -15,16 +15,10 @@ import {
 import { listPrinters } from "../services/printers";
 import type { Department, DepartmentPayload, PrinterApi } from "../types";
 import { Button } from "../components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "../components/ui/card";
+import { Card, CardContent } from "../components/ui/card";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Input } from "../components/ui/input";
+import { Modal } from "../components/ui/Modal";
 
 const DUPLICATE_NAME_MESSAGE = "Já existe um departamento com este nome.";
 
@@ -78,18 +72,9 @@ function DepartmentFormModal({
   const [description, setDescription] = useState(department?.description ?? "");
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !submitting) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, submitting]);
-
   const activeError = validationError ?? error;
   const isEditing = department !== null;
+  const formId = "department-form";
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -107,103 +92,90 @@ function DepartmentFormModal({
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="department-form-title"
-      onClick={(event) => {
-        if (!submitting && event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-[2px]"
+    <Modal
+      size="sm"
+      onClose={onClose}
+      closeDisabled={submitting}
+      title={isEditing ? "Editar departamento" : "Novo departamento"}
+      description={
+        isEditing
+          ? "Atualize os dados do departamento selecionado."
+          : "Cadastre um departamento para vincular impressoras."
+      }
+      footer={
+        <>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={submitting}
+            onClick={onClose}
+            className="w-full sm:w-auto"
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            variant="primary"
+            disabled={submitting}
+            className="w-full sm:w-auto"
+          >
+            {submitting ? "Salvando..." : isEditing ? "Salvar alterações" : "Criar departamento"}
+          </Button>
+        </>
+      }
     >
-      <Card className="t-panel-reveal w-full max-w-md max-h-[90dvh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
-        <CardHeader className="shrink-0 flex-col items-start gap-1">
-          <CardTitle id="department-form-title">
-            {isEditing ? "Editar departamento" : "Novo departamento"}
-          </CardTitle>
-          <CardDescription>
-            {isEditing
-              ? "Atualize os dados do departamento selecionado."
-              : "Cadastre um departamento para vincular impressoras."}
-          </CardDescription>
-        </CardHeader>
+      <form id={formId} onSubmit={handleSubmit} className="space-y-4" noValidate>
+        {activeError && (
+          <div
+            role="alert"
+            className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+          >
+            {activeError}
+          </div>
+        )}
 
-        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0" noValidate>
-          <CardContent className="flex-1 min-h-0 overflow-y-auto space-y-4">
-            {activeError && (
-              <div
-                role="alert"
-                className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
-              >
-                {activeError}
-              </div>
-            )}
+        <div className="space-y-1.5">
+          <label
+            htmlFor="department-name"
+            className="block text-xs font-medium text-[var(--text-secondary)]"
+          >
+            Nome
+          </label>
+          <Input
+            id="department-name"
+            type="text"
+            required
+            disabled={submitting}
+            placeholder="Ex.: Financeiro"
+            value={name}
+            onChange={(event) => {
+              setName(event.target.value);
+              if (validationError) setValidationError(null);
+            }}
+            className="text-base sm:text-[13px]"
+          />
+        </div>
 
-            <div className="space-y-1.5">
-              <label
-                htmlFor="department-name"
-                className="block text-xs font-medium text-[var(--text-secondary)]"
-              >
-                Nome
-              </label>
-              <Input
-                id="department-name"
-                type="text"
-                autoFocus
-                required
-                disabled={submitting}
-                placeholder="Ex.: Financeiro"
-                value={name}
-                onChange={(event) => {
-                  setName(event.target.value);
-                  if (validationError) setValidationError(null);
-                }}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="department-description"
-                className="block text-xs font-medium text-[var(--text-secondary)]"
-              >
-                Descrição
-              </label>
-              <textarea
-                id="department-description"
-                rows={3}
-                disabled={submitting}
-                placeholder="Localização ou observação opcional"
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-                className="w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors outline-none resize-y focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
-              />
-            </div>
-          </CardContent>
-
-          <CardFooter className="shrink-0 flex-col-reverse items-stretch sm:flex-row sm:items-center sm:justify-end gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={submitting}
-              onClick={onClose}
-              className="w-full sm:w-auto"
-            >
-              Cancelar
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={submitting}
-              className="w-full sm:w-auto"
-            >
-              {submitting ? "Salvando..." : isEditing ? "Salvar alterações" : "Criar departamento"}
-            </Button>
-          </CardFooter>
-        </form>
-      </Card>
-    </div>
+        <div className="space-y-1.5">
+          <label
+            htmlFor="department-description"
+            className="block text-xs font-medium text-[var(--text-secondary)]"
+          >
+            Descrição
+          </label>
+          <textarea
+            id="department-description"
+            rows={3}
+            disabled={submitting}
+            placeholder="Localização ou observação opcional"
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            className="w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-base sm:text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors outline-none resize-y focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
+          />
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -222,71 +194,50 @@ function DeleteDepartmentModal({
   onClose,
   onConfirm,
 }: DeleteDepartmentModalProps) {
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !deleting) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, deleting]);
-
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="department-delete-title"
-      onClick={(event) => {
-        if (!deleting && event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-[2px]"
+    <Modal
+      size="sm"
+      onClose={onClose}
+      closeDisabled={deleting}
+      title="Excluir departamento"
+      footer={
+        <>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={deleting}
+            onClick={onClose}
+            className="w-full sm:w-auto"
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={deleting}
+            onClick={onConfirm}
+            className="w-full sm:w-auto"
+          >
+            {deleting ? "Excluindo..." : "Excluir"}
+          </Button>
+        </>
+      }
     >
-      <Card className="t-panel-reveal w-full max-w-md max-h-[90dvh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
-        <CardHeader className="shrink-0 flex-col items-start gap-1">
-          <CardTitle id="department-delete-title">Excluir departamento</CardTitle>
-          <CardDescription>
-            Tem certeza que deseja excluir{" "}
-            <span className="font-medium text-[var(--text-primary)]">{department.name}</span>? Esta
-            ação não pode ser desfeita.
-          </CardDescription>
-        </CardHeader>
+      <p className="text-[13px] text-[var(--text-secondary)]">
+        Tem certeza que deseja excluir{" "}
+        <span className="font-medium text-[var(--text-primary)]">{department.name}</span>? Esta ação
+        não pode ser desfeita.
+      </p>
 
-        <CardContent className="flex-1 min-h-0 overflow-y-auto space-y-4">
-          {error && (
-            <div
-              role="alert"
-              className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
-            >
-              {error}
-            </div>
-          )}
-
-          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={deleting}
-              onClick={onClose}
-              className="w-full sm:w-auto"
-            >
-              Cancelar
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={deleting}
-              onClick={onConfirm}
-              className="w-full sm:w-auto"
-            >
-              {deleting ? "Excluindo..." : "Excluir"}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+      {error && (
+        <div
+          role="alert"
+          className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+        >
+          {error}
+        </div>
+      )}
+    </Modal>
   );
 }
 

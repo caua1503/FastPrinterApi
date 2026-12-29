@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { isPreviewMode } from "../config/env";
 import { useAuth } from "../context/AuthContext";
@@ -20,69 +20,20 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { Badge } from "../components/ui/StatusBadge";
 import { UnderlineTabs, type TabItem } from "../components/ui/Tabs";
 import { Button } from "../components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
+import { Card, CardContent } from "../components/ui/card";
 import { Input, NativeSelect } from "../components/ui/input";
+import { Modal } from "../components/ui/Modal";
 
 type TabKey = "supplies" | "types";
 
 const TEXTAREA_CLASSES =
-  "w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 min-h-20 resize-y text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors outline-none focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50";
+  "w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 min-h-20 resize-y text-base sm:text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors outline-none focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50";
 
 function getErrorMessage(err: unknown, fallback: string): string {
   if (err instanceof ApiError && err.detail.trim()) {
     return err.detail;
   }
   return fallback;
-}
-
-interface ModalDialogProps {
-  titleId: string;
-  title: string;
-  description?: string;
-  disabled?: boolean;
-  onClose: () => void;
-  children: ReactNode;
-}
-
-function ModalDialog({
-  titleId,
-  title,
-  description,
-  disabled = false,
-  onClose,
-  children,
-}: ModalDialogProps) {
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !disabled) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [disabled, onClose]);
-
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      onClick={(event) => {
-        if (!disabled && event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-[2px]"
-    >
-      <Card className="t-panel-reveal w-full max-w-lg max-h-[90dvh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
-        <CardHeader className="shrink-0 flex-col items-start gap-1">
-          <CardTitle id={titleId}>{title}</CardTitle>
-          {description && <CardDescription>{description}</CardDescription>}
-        </CardHeader>
-        <CardContent className="flex-1 min-h-0 overflow-y-auto">{children}</CardContent>
-      </Card>
-    </div>
-  );
 }
 
 function SuprimentosSkeleton() {
@@ -1129,14 +1080,35 @@ export function SuprimentosPage() {
       )}
 
       {supplyModalOpen && (
-        <ModalDialog
-          titleId="supply-modal-title"
+        <Modal
+          onClose={closeSupplyModal}
+          closeDisabled={supplySubmitting}
           title={editingSupply ? "Editar suprimento" : "Novo suprimento"}
           description="Preencha os dados do suprimento para identificação nas impressoras."
-          disabled={supplySubmitting}
-          onClose={closeSupplyModal}
+          footer={
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={supplySubmitting}
+                onClick={closeSupplyModal}
+                className="w-full sm:w-auto"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                form="supply-form"
+                variant="primary"
+                disabled={supplySubmitting || supplyTypes.length === 0}
+                className="w-full sm:w-auto"
+              >
+                {supplySubmitting ? "Salvando..." : "Salvar"}
+              </Button>
+            </>
+          }
         >
-          <form onSubmit={handleSupplySubmit} className="space-y-4" noValidate>
+          <form id="supply-form" onSubmit={handleSupplySubmit} className="space-y-4" noValidate>
             {supplyFormError && (
               <div
                 role="alert"
@@ -1166,12 +1138,12 @@ export function SuprimentosPage() {
               <Input
                 id="supply-name"
                 type="text"
-                autoFocus
                 required
                 disabled={supplySubmitting}
                 value={supplyName}
                 onChange={(event) => setSupplyName(event.target.value)}
                 placeholder="Ex.: CF258A Preto"
+                className="text-base sm:text-[13px]"
               />
             </div>
 
@@ -1188,6 +1160,7 @@ export function SuprimentosPage() {
                 disabled={supplySubmitting || supplyTypes.length === 0}
                 value={supplyTypeId}
                 onChange={(event) => setSupplyTypeId(event.target.value)}
+                className="text-base sm:text-[13px]"
               >
                 {supplyTypes.length === 0 ? (
                   <option value="">Nenhum tipo cadastrado</option>
@@ -1216,6 +1189,7 @@ export function SuprimentosPage() {
                 value={supplyBrand}
                 onChange={(event) => setSupplyBrand(event.target.value)}
                 placeholder="Ex.: HP"
+                className="text-base sm:text-[13px]"
               />
             </div>
 
@@ -1235,48 +1209,18 @@ export function SuprimentosPage() {
                 className={TEXTAREA_CLASSES}
               />
             </div>
-
-            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={supplySubmitting}
-                onClick={closeSupplyModal}
-                className="w-full sm:w-auto"
-              >
-                Cancelar
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={supplySubmitting || supplyTypes.length === 0}
-                className="w-full sm:w-auto"
-              >
-                {supplySubmitting ? "Salvando..." : "Salvar"}
-              </Button>
-            </div>
           </form>
-        </ModalDialog>
+        </Modal>
       )}
 
       {deletingSupply && (
-        <ModalDialog
-          titleId="delete-supply-modal-title"
-          title="Excluir suprimento"
-          description={`Tem certeza que deseja excluir "${deletingSupply.name}"? Esta ação não pode ser desfeita.`}
-          disabled={deleteSupplySubmitting}
+        <Modal
+          size="sm"
           onClose={closeDeleteSupplyModal}
-        >
-          <div className="space-y-4">
-            {deleteSupplyError && (
-              <div
-                role="alert"
-                className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
-              >
-                {deleteSupplyError}
-              </div>
-            )}
-            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+          closeDisabled={deleteSupplySubmitting}
+          title="Excluir suprimento"
+          footer={
+            <>
               <Button
                 type="button"
                 variant="secondary"
@@ -1295,20 +1239,55 @@ export function SuprimentosPage() {
               >
                 {deleteSupplySubmitting ? "Excluindo..." : "Excluir"}
               </Button>
+            </>
+          }
+        >
+          <p className="text-[13px] text-[var(--text-secondary)]">
+            Tem certeza que deseja excluir{" "}
+            <span className="font-medium text-[var(--text-primary)]">{deletingSupply.name}</span>?
+            Esta ação não pode ser desfeita.
+          </p>
+          {deleteSupplyError && (
+            <div
+              role="alert"
+              className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+            >
+              {deleteSupplyError}
             </div>
-          </div>
-        </ModalDialog>
+          )}
+        </Modal>
       )}
 
       {typeModalOpen && (
-        <ModalDialog
-          titleId="type-modal-title"
+        <Modal
+          onClose={closeTypeModal}
+          closeDisabled={typeSubmitting}
           title={editingType ? "Editar tipo de suprimento" : "Novo tipo de suprimento"}
           description="Defina o nome da categoria utilizada pelos suprimentos."
-          disabled={typeSubmitting}
-          onClose={closeTypeModal}
+          footer={
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={typeSubmitting}
+                onClick={closeTypeModal}
+                className="w-full sm:w-auto"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                form="supply-type-form"
+                variant="primary"
+                disabled={typeSubmitting}
+                className="w-full sm:w-auto"
+              >
+                {typeSubmitting ? "Salvando..." : "Salvar"}
+              </Button>
+            </>
+          }
         >
-          <form onSubmit={handleTypeSubmit} className="space-y-4" noValidate>
+          <form id="supply-type-form" onSubmit={handleTypeSubmit} className="space-y-4" noValidate>
             {typeFormError && (
               <div
                 role="alert"
@@ -1328,56 +1307,26 @@ export function SuprimentosPage() {
               <Input
                 id="supply-type-name"
                 type="text"
-                autoFocus
                 required
                 disabled={typeSubmitting}
                 value={typeName}
                 onChange={(event) => setTypeName(event.target.value)}
                 placeholder="Ex.: Toner"
+                className="text-base sm:text-[13px]"
               />
             </div>
-
-            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={typeSubmitting}
-                onClick={closeTypeModal}
-                className="w-full sm:w-auto"
-              >
-                Cancelar
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={typeSubmitting}
-                className="w-full sm:w-auto"
-              >
-                {typeSubmitting ? "Salvando..." : "Salvar"}
-              </Button>
-            </div>
           </form>
-        </ModalDialog>
+        </Modal>
       )}
 
       {deletingType && (
-        <ModalDialog
-          titleId="delete-type-modal-title"
-          title="Excluir tipo de suprimento"
-          description={`Tem certeza que deseja excluir "${deletingType.name}"? Esta ação não pode ser desfeita.`}
-          disabled={deleteTypeSubmitting}
+        <Modal
+          size="sm"
           onClose={closeDeleteTypeModal}
-        >
-          <div className="space-y-4">
-            {deleteTypeError && (
-              <div
-                role="alert"
-                className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
-              >
-                {deleteTypeError}
-              </div>
-            )}
-            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+          closeDisabled={deleteTypeSubmitting}
+          title="Excluir tipo de suprimento"
+          footer={
+            <>
               <Button
                 type="button"
                 variant="secondary"
@@ -1396,9 +1345,23 @@ export function SuprimentosPage() {
               >
                 {deleteTypeSubmitting ? "Excluindo..." : "Excluir"}
               </Button>
+            </>
+          }
+        >
+          <p className="text-[13px] text-[var(--text-secondary)]">
+            Tem certeza que deseja excluir{" "}
+            <span className="font-medium text-[var(--text-primary)]">{deletingType.name}</span>?
+            Esta ação não pode ser desfeita.
+          </p>
+          {deleteTypeError && (
+            <div
+              role="alert"
+              className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+            >
+              {deleteTypeError}
             </div>
-          </div>
-        </ModalDialog>
+          )}
+        </Modal>
       )}
     </div>
   );

@@ -11,15 +11,10 @@ import { deleteAlertHistory, listAlertHistory, updateAlertHistory } from "../ser
 import { listPrinters } from "../services/printers";
 import type { AlertHistory, AlertHistoryPayload, PrinterApi } from "../types";
 import { Button } from "../components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "../components/ui/card";
+import { Card, CardContent } from "../components/ui/card";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Input, NativeSelect } from "../components/ui/input";
+import { Modal } from "../components/ui/Modal";
 import { Badge, type StatusTone } from "../components/ui/StatusBadge";
 import { UnderlineTabs } from "../components/ui/Tabs";
 
@@ -89,7 +84,7 @@ const DOT_BY_TONE: Record<StatusTone, string> = {
 };
 
 const TEXTAREA_CLASSES =
-  "w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors outline-none resize-y focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50";
+  "w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-base sm:text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors outline-none resize-y focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50";
 
 function daysAgoIso(days: number): string {
   const date = new Date();
@@ -202,22 +197,13 @@ function EditAlertModal({
   const [description, setDescription] = useState(alertItem.description ?? "");
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !submitting) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, submitting]);
-
   const hasCurrentPrinter = useMemo(
     () => printers.some((printer) => printer.id === alertItem.printer_id),
     [printers, alertItem.printer_id]
   );
 
   const activeError = validationError ?? error;
+  const formId = "alert-edit-form";
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -248,152 +234,145 @@ function EditAlertModal({
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="alert-edit-title"
-      onClick={(event) => {
-        if (!submitting && event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-[2px]"
+    <Modal
+      onClose={onClose}
+      closeDisabled={submitting}
+      title="Editar alerta"
+      description="Atualize os dados da ocorrência selecionada."
+      footer={
+        <>
+          <Button
+            type="button"
+            variant="secondary"
+            className="w-full sm:w-auto"
+            disabled={submitting}
+            onClick={onClose}
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            variant="primary"
+            className="w-full sm:w-auto"
+            disabled={submitting}
+          >
+            {submitting ? "Salvando..." : "Salvar alterações"}
+          </Button>
+        </>
+      }
     >
-      <Card className="t-panel-reveal w-full max-w-lg max-h-[90dvh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
-        <CardHeader className="flex-col items-start gap-1 shrink-0">
-          <CardTitle id="alert-edit-title">Editar alerta</CardTitle>
-          <CardDescription>
-            Atualize os dados da ocorrência selecionada.
-          </CardDescription>
-        </CardHeader>
+      <form id={formId} onSubmit={handleSubmit} className="space-y-4" noValidate>
+        {activeError && (
+          <div
+            role="alert"
+            className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+          >
+            {activeError}
+          </div>
+        )}
 
-        <CardContent className="overflow-y-auto flex-1 min-h-0">
-          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-            {activeError && (
-              <div
-                role="alert"
-                className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
-              >
-                {activeError}
-              </div>
+        <div className="space-y-1.5">
+          <label
+            htmlFor="alert-printer"
+            className="block text-xs font-medium text-[var(--text-secondary)]"
+          >
+            Impressora
+          </label>
+          <NativeSelect
+            id="alert-printer"
+            disabled={submitting}
+            value={printerId}
+            onChange={(event) => {
+              setPrinterId(event.target.value);
+              if (validationError) setValidationError(null);
+            }}
+            className="text-base sm:text-[13px]"
+          >
+            {!hasCurrentPrinter && (
+              <option value={alertItem.printer_id}>
+                {printerNameById.get(alertItem.printer_id) ??
+                  `Impressora #${alertItem.printer_id}`}
+              </option>
             )}
+            {printers.map((printer) => (
+              <option key={printer.id} value={printer.id}>
+                {printer.name}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
 
-            <div className="space-y-1.5">
-              <label
-                htmlFor="alert-printer"
-                className="block text-xs font-medium text-[var(--text-secondary)]"
-              >
-                Impressora
-              </label>
-              <NativeSelect
-                id="alert-printer"
-                disabled={submitting}
-                value={printerId}
-                onChange={(event) => {
-                  setPrinterId(event.target.value);
-                  if (validationError) setValidationError(null);
-                }}
-              >
-                {!hasCurrentPrinter && (
-                  <option value={alertItem.printer_id}>
-                    {printerNameById.get(alertItem.printer_id) ??
-                      `Impressora #${alertItem.printer_id}`}
-                  </option>
-                )}
-                {printers.map((printer) => (
-                  <option key={printer.id} value={printer.id}>
-                    {printer.name}
-                  </option>
-                ))}
-              </NativeSelect>
-            </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="space-y-1.5">
+            <label
+              htmlFor="alert-date"
+              className="block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Data
+            </label>
+            <Input
+              id="alert-date"
+              type="date"
+              required
+              disabled={submitting}
+              value={date}
+              className="tabular-nums text-base sm:text-[13px]"
+              onChange={(event) => {
+                setDate(event.target.value);
+                if (validationError) setValidationError(null);
+              }}
+            />
+          </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="alert-date"
-                  className="block text-xs font-medium text-[var(--text-secondary)]"
-                >
-                  Data
-                </label>
-                <Input
-                  id="alert-date"
-                  type="date"
-                  required
-                  disabled={submitting}
-                  value={date}
-                  className="tabular-nums"
-                  onChange={(event) => {
-                    setDate(event.target.value);
-                    if (validationError) setValidationError(null);
-                  }}
-                />
-              </div>
+          <div className="space-y-1.5">
+            <label
+              htmlFor="alert-type"
+              className="block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Tipo de alerta
+            </label>
+            <Input
+              id="alert-type"
+              type="text"
+              list="alert-type-suggestions"
+              required
+              disabled={submitting}
+              placeholder="Ex.: limpeza_urgente"
+              value={alertType}
+              onChange={(event) => {
+                setAlertType(event.target.value);
+                if (validationError) setValidationError(null);
+              }}
+              className="text-base sm:text-[13px]"
+            />
+            <datalist id="alert-type-suggestions">
+              {ALERT_TYPE_SUGGESTIONS.map((suggestion) => (
+                <option key={suggestion} value={suggestion} />
+              ))}
+            </datalist>
+          </div>
+        </div>
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="alert-type"
-                  className="block text-xs font-medium text-[var(--text-secondary)]"
-                >
-                  Tipo de alerta
-                </label>
-                <Input
-                  id="alert-type"
-                  type="text"
-                  list="alert-type-suggestions"
-                  required
-                  disabled={submitting}
-                  placeholder="Ex.: limpeza_urgente"
-                  value={alertType}
-                  onChange={(event) => {
-                    setAlertType(event.target.value);
-                    if (validationError) setValidationError(null);
-                  }}
-                />
-                <datalist id="alert-type-suggestions">
-                  {ALERT_TYPE_SUGGESTIONS.map((suggestion) => (
-                    <option key={suggestion} value={suggestion} />
-                  ))}
-                </datalist>
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="alert-description"
-                className="block text-xs font-medium text-[var(--text-secondary)]"
-              >
-                Mensagem
-              </label>
-              <textarea
-                id="alert-description"
-                rows={3}
-                disabled={submitting}
-                placeholder="Detalhes ou observação opcional"
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-                className={TEXTAREA_CLASSES}
-              />
-            </div>
-
-            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
-              <Button
-                type="button"
-                variant="secondary"
-                className="w-full sm:w-auto"
-                disabled={submitting}
-                onClick={onClose}
-              >
-                Cancelar
-              </Button>
-              <Button type="submit" variant="primary" className="w-full sm:w-auto" disabled={submitting}>
-                {submitting ? "Salvando..." : "Salvar alterações"}
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
+        <div className="space-y-1.5">
+          <label
+            htmlFor="alert-description"
+            className="block text-xs font-medium text-[var(--text-secondary)]"
+          >
+            Mensagem
+          </label>
+          <textarea
+            id="alert-description"
+            rows={3}
+            disabled={submitting}
+            placeholder="Detalhes ou observação opcional"
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            className={TEXTAREA_CLASSES}
+          />
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -414,76 +393,55 @@ function DeleteAlertModal({
   onClose,
   onConfirm,
 }: DeleteAlertModalProps) {
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !deleting) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, deleting]);
-
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="alert-delete-title"
-      onClick={(event) => {
-        if (!deleting && event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-[2px]"
+    <Modal
+      size="sm"
+      onClose={onClose}
+      closeDisabled={deleting}
+      title="Excluir alerta"
+      footer={
+        <>
+          <Button
+            type="button"
+            variant="secondary"
+            className="w-full sm:w-auto"
+            disabled={deleting}
+            onClick={onClose}
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            className="w-full sm:w-auto"
+            disabled={deleting}
+            onClick={onConfirm}
+          >
+            {deleting ? "Excluindo..." : "Excluir"}
+          </Button>
+        </>
+      }
     >
-      <Card className="t-panel-reveal w-full max-w-lg max-h-[90dvh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl">
-        <CardHeader className="flex-col items-start gap-1 shrink-0">
-          <CardTitle id="alert-delete-title">Excluir alerta</CardTitle>
-          <CardDescription>
-            Tem certeza que deseja excluir o alerta{" "}
-            <span className="font-medium text-[var(--text-primary)]">
-              {formatAlertLabel(alertItem.alert_type)}
-            </span>{" "}
-            da impressora{" "}
-            <span className="font-medium text-[var(--text-primary)]">{printerName}</span> (
-            <span className="tabular-nums">{formatDate(alertItem.date)}</span>)? Esta ação não pode
-            ser desfeita.
-          </CardDescription>
-        </CardHeader>
+      <p className="text-[13px] text-[var(--text-secondary)]">
+        Tem certeza que deseja excluir o alerta{" "}
+        <span className="font-medium text-[var(--text-primary)]">
+          {formatAlertLabel(alertItem.alert_type)}
+        </span>{" "}
+        da impressora{" "}
+        <span className="font-medium text-[var(--text-primary)]">{printerName}</span> (
+        <span className="tabular-nums">{formatDate(alertItem.date)}</span>)? Esta ação não pode ser
+        desfeita.
+      </p>
 
-        <CardContent className="overflow-y-auto flex-1 min-h-0 space-y-4">
-          {error && (
-            <div
-              role="alert"
-              className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
-            >
-              {error}
-            </div>
-          )}
-
-          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              className="w-full sm:w-auto"
-              disabled={deleting}
-              onClick={onClose}
-            >
-              Cancelar
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              className="w-full sm:w-auto"
-              disabled={deleting}
-              onClick={onConfirm}
-            >
-              {deleting ? "Excluindo..." : "Excluir"}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+      {error && (
+        <div
+          role="alert"
+          className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+        >
+          {error}
+        </div>
+      )}
+    </Modal>
   );
 }
 
