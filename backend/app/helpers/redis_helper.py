@@ -1,9 +1,11 @@
+import inspect
 import json
+import logging
 from http import HTTPStatus
 from typing import Any, List, Optional, Type, Union
 
 import redis.asyncio as redis
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 
 from app.helpers.database_helper import get_redis_client
 from app.helpers.utils_helper import (
@@ -13,6 +15,21 @@ from app.helpers.utils_helper import (
     serialize_data,
     serialize_from_json,
 )
+
+logger = logging.getLogger(__name__)
+
+
+async def get_optional_redis_client(request: Request) -> Optional[redis.Redis]:
+    provider = request.app.dependency_overrides.get(get_redis_client, get_redis_client)
+    try:
+        client = provider()
+        if inspect.isawaitable(client):
+            client = await client
+        return client
+    except Exception:
+        logger.warning("Failed to resolve Redis client dependency", exc_info=True)
+        return None
+
 
 """
     (redis_client: Optional[redis.Redis] = None)
@@ -60,6 +77,18 @@ async def redis_set_value(key: str, value: Any, redis_client: Optional[redis.Red
         return True
     except Exception as exc:
         raise HTTPException(status_code=HTTPStatus.INTERNAL_SERVER_ERROR, detail="Error connecting to Redis") from exc
+
+
+async def redis_set_if_not_exists(
+    key: str,
+    value: str,
+    ex: int,
+    redis_client: Optional[redis.Redis] = None,
+) -> bool:
+    if redis_client is None:
+        redis_client = await get_redis_client()
+    result = await redis_client.set(key, value, nx=True, ex=ex)
+    return bool(result)
 
 
 async def redis_delete_value(key: str, redis_client: Optional[redis.Redis] = None):
