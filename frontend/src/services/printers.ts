@@ -1,9 +1,12 @@
+import { isPreviewMode } from "../config/env";
+import { getPreviewPrinterByQrToken, regeneratePreviewPrinterQrToken } from "../data/mockData";
 import { apiRequest } from "./api";
 import type {
   PrinterApi,
   PrinterCreatePayload,
   PrinterListResponse,
   PrinterMutationResponse,
+  PrinterQrTokenResponse,
   PrinterSuggestionsResponse,
   PrinterUpdatePayload,
 } from "../types";
@@ -113,4 +116,31 @@ export async function deletePrinter(id: number): Promise<void> {
   await apiRequest<void>(`/api/v1/printer/${id}`, {
     method: "DELETE",
   });
+}
+
+export async function getPrinterByQrToken(
+  qrToken: string,
+  signal?: AbortSignal
+): Promise<PrinterApi> {
+  if (isPreviewMode) {
+    return getPreviewPrinterByQrToken(qrToken);
+  }
+  return apiRequest<PrinterApi>(`/api/v1/printer/by-qr/${encodeURIComponent(qrToken)}`, {
+    method: "GET",
+    signal,
+  });
+}
+
+export async function regeneratePrinterQrToken(
+  printerId: number
+): Promise<PrinterQrTokenResponse> {
+  if (isPreviewMode) {
+    return regeneratePreviewPrinterQrToken(printerId);
+  }
+  return apiRequest<PrinterQrTokenResponse>(
+    `/api/v1/printer/${printerId}/qr-token/regenerate`,
+    {
+      method: "POST",
+    }
+  );
 }

@@ -90,6 +90,7 @@ export function ConfiguracoesPage() {
   const [prefs, setPrefs] = useState<LocalPreferences>(readPreferences);
   const [prefsSaved, setPrefsSaved] = useState(false);
   const prefsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const themeRadioRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -207,15 +208,34 @@ export function ConfiguracoesPage() {
                 aria-label="Selecionar tema da interface"
                 className="grid grid-cols-1 sm:grid-cols-3 gap-3"
               >
-                {THEME_OPTIONS.map((option) => {
+                {THEME_OPTIONS.map((option, index) => {
                   const isSelected = theme === option.id;
                   return (
                     <button
                       key={option.id}
+                      ref={(el) => {
+                        themeRadioRefs.current[index] = el;
+                      }}
                       type="button"
                       role="radio"
+                      tabIndex={isSelected ? 0 : -1}
                       aria-checked={isSelected}
                       onClick={() => setTheme(option.id)}
+                      onKeyDown={(event) => {
+                        let nextIndex: number | null = null;
+                        if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+                          nextIndex = (index + 1) % THEME_OPTIONS.length;
+                        } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+                          nextIndex = (index - 1 + THEME_OPTIONS.length) % THEME_OPTIONS.length;
+                        }
+                        if (nextIndex === null) return;
+                        event.preventDefault();
+                        const nextOption = THEME_OPTIONS[nextIndex];
+                        if (nextOption) {
+                          setTheme(nextOption.id);
+                          themeRadioRefs.current[nextIndex]?.focus();
+                        }
+                      }}
                       className={cn(
                         "t-press w-full rounded-[10px] border bg-[var(--bg-surface)] p-3 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
                         isSelected
@@ -386,15 +406,17 @@ export function ConfiguracoesPage() {
                         if (passwordError) setPasswordError(null);
                         if (passwordSuccess) setPasswordSuccess(null);
                       }}
-                      className="pr-9"
+                      className="pr-10"
                     />
                     <button
                       type="button"
                       aria-label={
                         showCurrentPassword ? "Ocultar senha atual" : "Mostrar senha atual"
                       }
+                      aria-pressed={showCurrentPassword}
+                      disabled={passwordSubmitting}
                       onClick={() => setShowCurrentPassword((prev) => !prev)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                      className="absolute right-0.5 top-1/2 -translate-y-1/2 inline-flex size-8 items-center justify-center rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
                     >
                       {showCurrentPassword ? (
                         <EyeOff className="w-4 h-4" aria-hidden="true" />
@@ -426,13 +448,15 @@ export function ConfiguracoesPage() {
                           if (passwordError) setPasswordError(null);
                           if (passwordSuccess) setPasswordSuccess(null);
                         }}
-                        className="pr-9"
+                        className="pr-10"
                       />
                       <button
                         type="button"
                         aria-label={showNewPassword ? "Ocultar nova senha" : "Mostrar nova senha"}
+                        aria-pressed={showNewPassword}
+                        disabled={passwordSubmitting}
                         onClick={() => setShowNewPassword((prev) => !prev)}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                        className="absolute right-0.5 top-1/2 -translate-y-1/2 inline-flex size-8 items-center justify-center rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
                       >
                         {showNewPassword ? (
                           <EyeOff className="w-4 h-4" aria-hidden="true" />
@@ -463,7 +487,7 @@ export function ConfiguracoesPage() {
                           if (passwordError) setPasswordError(null);
                           if (passwordSuccess) setPasswordSuccess(null);
                         }}
-                        className="pr-9"
+                        className="pr-10"
                       />
                       <button
                         type="button"
@@ -472,8 +496,10 @@ export function ConfiguracoesPage() {
                             ? "Ocultar confirmação de senha"
                             : "Mostrar confirmação de senha"
                         }
+                        aria-pressed={showConfirmPassword}
+                        disabled={passwordSubmitting}
                         onClick={() => setShowConfirmPassword((prev) => !prev)}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                        className="absolute right-0.5 top-1/2 -translate-y-1/2 inline-flex size-8 items-center justify-center rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
                       >
                         {showConfirmPassword ? (
                           <EyeOff className="w-4 h-4" aria-hidden="true" />
@@ -483,7 +509,7 @@ export function ConfiguracoesPage() {
                       </button>
                     </div>
                     {confirmMismatch && (
-                      <p className="text-xs text-[var(--status-danger)] t-text-swap">
+                      <p role="status" className="text-xs text-[var(--status-danger)] t-text-swap">
                         As senhas digitadas não coincidem.
                       </p>
                     )}
@@ -495,6 +521,7 @@ export function ConfiguracoesPage() {
                     type="submit"
                     variant="primary"
                     disabled={passwordSubmitting}
+                    aria-busy={passwordSubmitting}
                     className="w-full sm:w-auto"
                   >
                     {passwordSubmitting ? "Atualizando..." : "Atualizar senha"}

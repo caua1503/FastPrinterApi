@@ -1352,3 +1352,144 @@ async def test_update_printer_records_status_history_only_on_change(client, sess
     assert history_changed[0].printer_id == printer.id
     assert history_changed[0].status_id == new_status.id
     assert history_changed[0].date == date.today()
+
+
+@pytest.mark.asyncio
+async def test_printer_qr_token_returned_and_unique(client, status, supply, department, member_token):
+    headers = {"Authorization": f"Bearer {member_token}"}
+    first_payload = {
+        "name": "QR Printer 1",
+        "brand": "Brand 1",
+        "model": "Model 1",
+        "ip": "192.168.10.1",
+        "department_id": department.id,
+        "supply_id": supply.id,
+        "status_id": status.id,
+    }
+    second_payload = {
+        "name": "QR Printer 2",
+        "brand": "Brand 2",
+        "model": "Model 2",
+        "ip": "192.168.10.2",
+        "department_id": department.id,
+        "supply_id": supply.id,
+        "status_id": status.id,
+    }
+
+    first_create = client.post("/api/v1/printer/", json=first_payload, headers=headers)
+    second_create = client.post("/api/v1/printer/", json=second_payload, headers=headers)
+    assert first_create.status_code == HTTPStatus.CREATED
+    assert second_create.status_code == HTTPStatus.CREATED
+
+    first_data = first_create.json()
+    second_data = second_create.json()
+    first_token = first_data["qr_token"]
+    second_token = second_data["qr_token"]
+    assert isinstance(first_token, str)
+    assert first_token
+    assert isinstance(second_token, str)
+    assert second_token
+    assert first_token != second_token
+
+    list_response = client.get("/api/v1/printer/", headers=headers)
+    assert list_response.status_code == HTTPStatus.OK
+    listed_tokens = {item["id"]: item["qr_token"] for item in list_response.json()["printers"]}
+    assert listed_tokens[first_data["id"]] == first_token
+    assert listed_tokens[second_data["id"]] == second_token
+
+    detail_response = client.get(f"/api/v1/printer/{first_data['id']}", headers=headers)
+    assert detail_response.status_code == HTTPStatus.OK
+    assert detail_response.json()["qr_token"] == first_token
+
+
+@pytest.mark.asyncio
+async def test_regenerate_printer_qr_token_auth_and_errors(client, printer: Printer, guest_token, member_token):
+    unauth_response = client.post(f"/api/v1/printer/{printer.id}/qr-token/regenerate")
+    assert unauth_response.status_code == HTTPStatus.UNAUTHORIZED
+
+    guest_response = client.post(
+        f"/api/v1/printer/{printer.id}/qr-token/regenerate",
+        headers={"Authorization": f"Bearer {guest_token}"},
+    )
+    assert guest_response.status_code == HTTPStatus.FORBIDDEN
+
+    not_found_response = client.post(
+        f"/api/v1/printer/{NONEXISTENT_ID}/qr-token/regenerate",
+        headers={"Authorization": f"Bearer {member_token}"},
+    )
+    assert not_found_response.status_code == HTTPStatus.NOT_FOUND
+
+
+@pytest.mark.asyncio
+async def test_regenerate_printer_qr_token_rotates_public_access(client, printer: Printer, member_token):
+    headers = {"Authorization": f"Bearer {member_token}"}
+    old_token = printer.qr_token
+
+    response = client.post(f"/api/v1/printer/{printer.id}/qr-token/regenerate", headers=headers)
+    assert response.status_code == HTTPStatus.OK
+    body = response.json()
+    new_token = body["qr_token"]
+    assert body["id"] == printer.id
+    assert isinstance(new_token, str)
+    assert new_token
+    assert new_token != old_token
+
+    old_public = client.get(f"/api/v1/public/printer/{old_token}")
+    assert old_public.status_code == HTTPStatus.NOT_FOUND
+
+    new_public = client.get(f"/api/v1/public/printer/{new_token}")
+    assert new_public.status_code == HTTPStatus.OK
+
+
+@pytest.mark.asyncio
+async def test_get_printer_by_qr_token_auth_and_errors(client, printer: Printer, guest_token, member_token):
+    unauth_response = client.get(f"/api/v1/printer/by-qr/{printer.qr_token}")
+    assert unauth_response.status_code == HTTPStatus.UNAUTHORIZED
+
+    guest_response = client.get(
+        f"/api/v1/printer/by-qr/{printer.qr_token}",
+        headers={"Authorization": f"Bearer {guest_token}"},
+    )
+    assert guest_response.status_code == HTTPStatus.FORBIDDEN
+
+    not_found_response = client.get(
+        "/api/v1/printer/by-qr/nonexistent-qr-token",
+        headers={"Authorization": f"Bearer {member_token}"},
+    )
+    assert not_found_response.status_code == HTTPStatus.NOT_FOUND
+
+
+@pytest.mark.asyncio
+async def test_get_printer_by_qr_token_success(client, printer: Printer, member_token):
+    response = client.get(
+        f"/api/v1/printer/by-qr/{printer.qr_token}",
+        headers={"Authorization": f"Bearer {member_token}"},
+    )
+    assert response.status_code == HTTPStatus.OK
+    payload = response.json()
+    expected_keys = {
+        "id",
+        "qr_token",
+        "name",
+        "brand",
+        "model",
+        "ip",
+        "host_name",
+        "supply_id",
+        "status_id",
+        "department_id",
+        "pending_visit",
+        "effective_next_refill",
+        "forecast_source",
+        "is_forecast_reliable",
+        "last_refill",
+        "last_maintenance",
+        "last_check",
+    }
+    assert expected_keys.issubset(payload.keys())
+    assert payload["id"] == printer.id
+    assert payload["qr_token"] == printer.qr_token
+    assert payload["name"] == printer.name
+    assert payload["brand"] == printer.brand
+    assert payload["model"] == printer.model
+    assert payload["ip"] == printer.ip

@@ -13,6 +13,43 @@ export interface RouteConfig {
 }
 
 export const LOGIN_PATH = "/login";
+export const PUBLIC_PRINTER_PREFIX = "/p/";
+
+export function getPublicPrinterToken(pathname: string): string | null {
+  const normalized = normalizePath(pathname);
+  if (!normalized.startsWith(PUBLIC_PRINTER_PREFIX)) return null;
+  const rawToken = normalized.slice(PUBLIC_PRINTER_PREFIX.length);
+  if (!rawToken || rawToken.includes("/")) return null;
+  try {
+    const decoded = decodeURIComponent(rawToken).trim();
+    return decoded || null;
+  } catch {
+    return null;
+  }
+}
+
+export function sanitizeInternalRedirect(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\")) {
+    return null;
+  }
+  if (/[\u0000-\u001F\u007F]/.test(trimmed)) {
+    return null;
+  }
+  try {
+    const parsed = new URL(trimmed, "https://internal.local");
+    if (parsed.origin !== "https://internal.local") {
+      return null;
+    }
+    if (normalizePath(parsed.pathname) === LOGIN_PATH) {
+      return null;
+    }
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return null;
+  }
+}
 
 export const LEGACY_REDIRECTS: Record<string, string> = {
   "/recargas": "/servicos?tab=recargas",

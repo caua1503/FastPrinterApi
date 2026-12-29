@@ -156,6 +156,7 @@ export function VisitFormModal({
             variant="primary"
             className="w-full sm:w-auto"
             disabled={submitting}
+            aria-busy={submitting}
           >
             {submitting ? "Salvando..." : isEditing ? "Salvar alterações" : "Registrar visita"}
           </Button>
@@ -285,6 +286,7 @@ export function VisitFormModal({
                   <button
                     key={shortcut.label}
                     type="button"
+                    aria-pressed={nextActionDate === target}
                     title={formatDateBr(target)}
                     disabled={submitting}
                     onClick={() => {

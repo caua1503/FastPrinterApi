@@ -61,7 +61,7 @@ export function Badge({ tone = "neutral", dot = false, children, className }: Ba
         className
       )}
     >
-      {dot && <span className={cn("w-1.5 h-1.5 rounded-full shrink-0", styles.dot)} />}
+      {dot && <span aria-hidden="true" className={cn("w-1.5 h-1.5 rounded-full shrink-0", styles.dot)} />}
       {children}
     </span>
   );
@@ -87,7 +87,7 @@ export function StatusDot({ status, className }: StatusBadgeProps) {
 
   return (
     <span className={cn("inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]", className)}>
-      <span className={cn("w-2 h-2 rounded-full shrink-0", styles.dot)} />
+      <span aria-hidden="true" className={cn("w-2 h-2 rounded-full shrink-0", styles.dot)} />
       {label}
     </span>
   );

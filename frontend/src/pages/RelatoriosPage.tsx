@@ -488,7 +488,7 @@ export function RelatoriosPage(_props: RelatoriosPageProps) {
     (refillsTotal > refills.length || maintenancesTotal > maintenances.length);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div
           role="group"
@@ -523,6 +523,8 @@ export function RelatoriosPage(_props: RelatoriosPageProps) {
             size="sm"
             onClick={handleRefresh}
             disabled={refreshing}
+            aria-busy={refreshing}
+            className="h-9 sm:h-8 flex-1 sm:flex-initial"
           >
             <RefreshCw
               className={cn("w-3.5 h-3.5", refreshing && "animate-spin")}
@@ -536,6 +538,7 @@ export function RelatoriosPage(_props: RelatoriosPageProps) {
             size="sm"
             onClick={handleExportCsv}
             disabled={printers.length === 0}
+            className="h-9 sm:h-8 flex-1 sm:flex-initial"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Exportar CSV</span>
@@ -556,9 +559,9 @@ export function RelatoriosPage(_props: RelatoriosPageProps) {
       {notice && (
         <div
           role="status"
-          className="t-text-swap flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--status-warn-bg)] px-4 py-3 text-xs font-medium text-[var(--status-warn)]"
+          className="t-text-swap flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--status-warn-bg)] px-4 py-3 text-xs font-medium text-[var(--status-warn)]"
         >
-          <span>{notice}</span>
+          <span className="min-w-0">{notice}</span>
           <Button type="button" variant="ghost" size="sm" onClick={handleRefresh}>
             Tentar novamente
           </Button>
@@ -596,7 +599,7 @@ export function RelatoriosPage(_props: RelatoriosPageProps) {
                       ? Math.max(4, Math.round((row.count / supplyConsumption.max) * 100))
                       : 0;
                   return (
-                    <div key={row.supplyId} className="space-y-1.5">
+                    <div key={row.supplyId} className="space-y-1.5 min-w-0">
                       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-xs">
                         <span className="font-medium text-[var(--text-primary)] truncate min-w-0">
                           {row.label}
@@ -605,7 +608,10 @@ export function RelatoriosPage(_props: RelatoriosPageProps) {
                           {row.count}
                         </span>
                       </div>
-                      <div className="h-1.5 w-full rounded-full bg-[var(--bg-subtle)] overflow-hidden">
+                      <div
+                        aria-hidden="true"
+                        className="h-1.5 w-full rounded-full bg-[var(--bg-subtle)] overflow-hidden"
+                      >
                         <div
                           className="h-full rounded-full bg-[var(--status-info)] transition-all"
                           style={{ width: `${pct}%` }}
@@ -643,7 +649,7 @@ export function RelatoriosPage(_props: RelatoriosPageProps) {
                       : 0;
 
                   return (
-                    <div key={row.name} className="space-y-1.5">
+                    <div key={row.name} className="space-y-1.5 min-w-0">
                       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-xs">
                         <span className="font-medium text-[var(--text-primary)] truncate min-w-0">
                           {row.name}
@@ -655,7 +661,10 @@ export function RelatoriosPage(_props: RelatoriosPageProps) {
                           </span>
                         </span>
                       </div>
-                      <div className="h-1.5 w-full rounded-full bg-[var(--bg-subtle)] overflow-hidden flex gap-0.5">
+                      <div
+                        aria-hidden="true"
+                        className="h-1.5 w-full rounded-full bg-[var(--bg-subtle)] overflow-hidden flex gap-0.5"
+                      >
                         {refillPct > 0 && (
                           <div
                             className="h-full rounded-full bg-[var(--status-info)] transition-all"

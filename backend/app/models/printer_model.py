@@ -1,3 +1,4 @@
+import secrets
 from datetime import date, datetime
 from typing import TYPE_CHECKING, List, Optional
 
@@ -20,6 +21,10 @@ class Status:
     printers: Mapped[List["Printer"]] = relationship(back_populates="status", init=False)
 
 
+def generate_qr_token() -> str:
+    return secrets.token_urlsafe(9)
+
+
 @table_registry.mapped_as_dataclass(kw_only=True)
 class Printer:
     __tablename__ = "printer"
@@ -36,6 +41,7 @@ class Printer:
         ),
         Index("ix_printer_lower_brand", text("lower(brand)")),
         Index("ix_printer_lower_model", text("lower(model)")),
+        Index("uq_printer_qr_token", "qr_token", unique=True),
     )
     id: Mapped[int] = mapped_column(init=False, primary_key=True, autoincrement=True)
     status_id: Mapped[int] = mapped_column(ForeignKey("status.id"), index=True)
@@ -52,6 +58,7 @@ class Printer:
     last_check: Mapped[Optional[date]]
     connection_type: Mapped[str] = mapped_column(String(), nullable=False, default="network", server_default="network")
     host_name: Mapped[Optional[str]] = mapped_column(nullable=True, default=None)
+    qr_token: Mapped[str] = mapped_column(String(32), nullable=False, default_factory=generate_qr_token)
     created_at: Mapped[datetime] = mapped_column(init=False, server_default=func.now())
 
     department: Mapped["Department"] = relationship(back_populates="printers", init=False)

@@ -13,7 +13,7 @@ from sqlalchemy.orm import selectinload
 from app.helpers.redis_helper import redis_delete_value, redis_get_value_pydantic, redis_set_value_pydantic
 from app.models.department_model import Department
 from app.models.history_model import PrinterVisit, StatusHistory
-from app.models.printer_model import Printer, Status
+from app.models.printer_model import Printer, Status, generate_qr_token
 from app.models.supply_model import Supply
 from app.schemas.filter_schema import FilterPrinterDefault, OrderBy, OrderByFieldPrinter
 from app.schemas.printer_schema import (
@@ -28,6 +28,7 @@ from app.schemas.printer_schema import (
     NameSuggestionSchema,
     PrinterConnectionType,
     PrinterPendingVisitSummarySchema,
+    PrinterQrTokenSchema,
     PrinterSuggestionsSchema,
     StatusIdSchema,
     SupplyIdSchema,
@@ -38,6 +39,7 @@ logger = logging.getLogger(__name__)
 
 PRINTER_SUGGESTIONS_CACHE_KEY = "printer:suggestions:v1"
 PRINTER_SUGGESTIONS_CACHE_TTL_SECONDS = 300
+MAX_QR_TOKEN_REGENERATE_ATTEMPTS = 5
 
 
 def _escape_like(value: str) -> str:
@@ -269,6 +271,7 @@ def _build_printer_public_schema(
         connection_type=printer.connection_type,
         ip=printer.ip,
         host_name=printer.host_name,
+        qr_token=printer.qr_token,
         description=printer.description,
         forecast=printer.forecast,
         last_refill=printer.last_refill,
@@ -380,6 +383,61 @@ async def get_printer_id(session: AsyncSession, id: int):
         system_forecasts.get(printer.id),
         refill_counts.get(printer.id, 0),
     )
+
+
+async def get_printer_by_qr_token(session: AsyncSession, qr_token: str) -> FullPrinterPublicSchema:
+    query = (
+        select(Printer)
+        .where(Printer.qr_token == qr_token)
+        .options(
+            selectinload(Printer.supply),
+            selectinload(Printer.status),
+            selectinload(Printer.department),
+        )
+    )
+    printer = await session.scalar(query)
+
+    if not printer:
+        raise HTTPException(
+            status_code=HTTPStatus.NOT_FOUND,
+            detail="printer not found",
+        )
+
+    open_visits, system_forecasts, refill_counts = await get_printers_forecast_context(session, [printer.id])
+    return _build_printer_public_schema(
+        printer,
+        open_visits.get(printer.id),
+        system_forecasts.get(printer.id),
+        refill_counts.get(printer.id, 0),
+    )
+
+
+async def regenerate_printer_qr_token(session: AsyncSession, id: int) -> PrinterQrTokenSchema:
+    printer = await session.scalar(select(Printer).where(Printer.id == id))
+
+    if not printer:
+        raise HTTPException(
+            status_code=HTTPStatus.NOT_FOUND,
+            detail="printer not found",
+        )
+
+    previous_token = printer.qr_token
+    for _ in range(MAX_QR_TOKEN_REGENERATE_ATTEMPTS):
+        new_token = generate_qr_token()
+        while new_token == previous_token:
+            new_token = generate_qr_token()
+        printer.qr_token = new_token
+        try:
+            await session.commit()
+            await session.refresh(printer)
+            return PrinterQrTokenSchema(id=printer.id, qr_token=printer.qr_token)
+        except IntegrityError:
+            await session.rollback()
+            printer = await session.scalar(select(Printer).where(Printer.id == id))
+            if not printer:
+                raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="printer not found") from None
+
+    raise HTTPException(status_code=HTTPStatus.CONFLICT, detail="Could not generate a unique QR token")
 
 
 async def delete_printer(session: AsyncSession, id: int, redis_client: Optional[redis.Redis] = None):

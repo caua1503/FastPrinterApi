@@ -11,7 +11,9 @@ import {
   RouterProvider,
   LOGIN_PATH,
   LEGACY_REDIRECTS,
+  getPublicPrinterToken,
   getRouteByPath,
+  sanitizeInternalRedirect,
   useRouter,
 } from "./context/RouterContext";
 import { AuthProvider, useAuth } from "./context/AuthContext";
@@ -30,6 +32,7 @@ import { ServicosPage } from "./pages/ServicosPage";
 import { AlertasPage } from "./pages/AlertasPage";
 import { RelatoriosPage } from "./pages/RelatoriosPage";
 import { ConfiguracoesPage } from "./pages/ConfiguracoesPage";
+import { PublicPrinterPage } from "./pages/PublicPrinterPage";
 import "./index.css";
 
 function AppShell() {
@@ -58,11 +61,13 @@ function AppShell() {
     return () => mq.removeEventListener("change", handleChange);
   }, []);
 
+  const publicQrToken = getPublicPrinterToken(pathname);
   const isLoginRoute = pathname === LOGIN_PATH;
   const legacyTarget = LEGACY_REDIRECTS[pathname];
   const matchedRoute = getRouteByPath(pathname);
 
   useEffect(() => {
+    if (publicQrToken !== null) return;
     if (isLoading) return;
 
     if (!isAuthenticated) {
@@ -73,7 +78,10 @@ function AppShell() {
     }
 
     if (isLoginRoute && !isPreview && !user?.first_access) {
-      navigate("/", { replace: true });
+      const redirectTarget = sanitizeInternalRedirect(
+        new URLSearchParams(search).get("redirect")
+      );
+      navigate(redirectTarget ?? "/", { replace: true });
       return;
     }
 
@@ -93,6 +101,7 @@ function AppShell() {
       navigate("/", { replace: true });
     }
   }, [
+    publicQrToken,
     isLoading,
     isAuthenticated,
     isLoginRoute,
@@ -103,6 +112,10 @@ function AppShell() {
     user?.first_access,
     navigate,
   ]);
+
+  if (publicQrToken !== null) {
+    return <PublicPrinterPage key={publicQrToken} token={publicQrToken} />;
+  }
 
   if (isLoading) {
     return (

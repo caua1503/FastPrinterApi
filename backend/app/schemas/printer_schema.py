@@ -106,11 +106,18 @@ class FullPrinterSchemaDB(BaseModel):
     connection_type: PrinterConnectionType
     ip: Optional[str] = None
     host_name: Optional[str] = None
+    qr_token: str
     description: Optional[str] = None
     forecast: Optional[date] = None
     last_refill: Optional[date] = None
     last_maintenance: Optional[date] = None
     last_check: Optional[date] = None
+
+
+class PrinterQrTokenSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    qr_token: str
 
 
 class PrinterPendingVisitSummarySchema(BaseModel):

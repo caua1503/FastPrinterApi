@@ -284,3 +284,57 @@
     filter: none !important;
   }
 }
+
+.qr-print-root {
+  display: none;
+}
+
+@media print {
+  html:has(body.qr-printing),
+  body.qr-printing {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    height: auto !important;
+    min-height: 0 !important;
+  }
+
+  body.qr-printing > *:not(.qr-print-root) {
+    display: none !important;
+  }
+
+  body.qr-printing .qr-print-root {
+    display: block !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .qr-print-thermal-page {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    page-break-after: always;
+    break-after: page;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  .qr-print-thermal-page:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  .qr-print-a4-grid {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 4mm;
+  }
+
+  .qr-print-a4-item {
+    page-break-inside: avoid;
+    break-inside: avoid;
+    box-sizing: border-box;
+  }
+}

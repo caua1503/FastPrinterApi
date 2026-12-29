@@ -39,7 +39,7 @@ export function KpiCard({
   const content = (
     <>
       <div className="flex items-center gap-2 mb-1.5 sm:mb-2 min-w-0">
-        {tone && <span className={cn("w-2 h-2 rounded-full shrink-0", dotByTone[tone])} />}
+        {tone && <span aria-hidden="true" className={cn("w-2 h-2 rounded-full shrink-0", dotByTone[tone])} />}
         <span className="text-xs font-medium text-[var(--text-secondary)] truncate">{label}</span>
       </div>
       <div

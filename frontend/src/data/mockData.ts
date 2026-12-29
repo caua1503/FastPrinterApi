@@ -11,8 +11,11 @@ import type {
   Supply,
   StatusItem,
   RefillHistory,
+  RefillHistoryPayload,
   MaintenanceHistory,
+  MaintenanceHistoryPayload,
   PrinterTrashHistory,
+  PrinterTrashHistoryPayload,
   AlertHistory,
   DashboardPendingVisit,
   DashboardRefillWarning,
@@ -22,6 +25,10 @@ import type {
   PrinterVisitFilters,
   PrinterVisitListResponse,
   PrinterVisitUpdatePayload,
+  PrinterQrTokenResponse,
+  PublicPrinterInfo,
+  PublicPrinterRequestPayload,
+  PublicPrinterRequestResponse,
 } from "../types";
 import { ApiError } from "../services/api";
 import { addDaysSkippingWeekend, toIsoDate, todayIso } from "../lib/visits";
@@ -223,6 +230,7 @@ export const initialPrintersApi: PrinterApi[] = [
     last_refill: "2026-06-18",
     last_maintenance: "2026-06-05",
     last_check: "2026-06-18",
+    qr_token: "qr-rh-01",
   },
   {
     id: 2,
@@ -240,6 +248,7 @@ export const initialPrintersApi: PrinterApi[] = [
     last_refill: "2026-06-15",
     last_maintenance: "2026-06-01",
     last_check: "2026-06-17",
+    qr_token: "qr-fin-02",
   },
   {
     id: 3,
@@ -257,6 +266,7 @@ export const initialPrintersApi: PrinterApi[] = [
     last_refill: "2026-06-01",
     last_maintenance: "2026-05-18",
     last_check: "2026-06-16",
+    qr_token: "qr-ti-03",
   },
   {
     id: 4,
@@ -274,6 +284,7 @@ export const initialPrintersApi: PrinterApi[] = [
     last_refill: "2026-05-20",
     last_maintenance: "2026-05-02",
     last_check: "2026-06-19",
+    qr_token: "qr-rec-04",
   },
   {
     id: 5,
@@ -291,6 +302,7 @@ export const initialPrintersApi: PrinterApi[] = [
     last_refill: null,
     last_maintenance: null,
     last_check: null,
+    qr_token: "qr-jur-05",
   },
 ];
 
@@ -741,7 +753,9 @@ export function deletePreviewVisit(id: number): void {
 
 export function upsertPreviewPrinter(record: PrinterApi): PrinterApi {
   const index = initialPrintersApi.findIndex((item) => item.id === record.id);
-  const target: PrinterApi = { ...record };
+  const existingToken = index >= 0 ? initialPrintersApi[index]?.qr_token : undefined;
+  const qrToken = record.qr_token?.trim() || existingToken || generatePreviewQrToken(record.id);
+  const target: PrinterApi = { ...record, qr_token: qrToken };
   if (index >= 0) {
     initialPrintersApi[index] = target;
   } else {
@@ -813,4 +827,140 @@ export function getPreviewDashboardVisitData(): {
     overdue_visits_count: open.filter((item) => (item.next_action_date ?? "") < today).length,
     upcoming_refill_warnings: warnings,
   };
+}
+
+const PREVIEW_REQUEST_COOLDOWN_MS = 900_000;
+const previewRequestCooldowns = new Map<string, number>();
+
+function generatePreviewQrToken(printerId: number, currentToken?: string): string {
+  const existing = new Set(initialPrintersApi.map((item) => item.qr_token).filter(Boolean));
+  let candidate = "";
+  do {
+    const suffix = Math.random().toString(36).slice(2, 8);
+    candidate = `qr-${printerId}-${suffix}`;
+  } while (candidate === currentToken || existing.has(candidate));
+  return candidate;
+}
+
+export function getPreviewPublicPrinterInfo(qrToken: string): PublicPrinterInfo {
+  const printer = initialPrintersApi.find((item) => item.qr_token === qrToken);
+  if (!printer) throw new ApiError(404, "Printer not found");
+  return {
+    name: printer.name,
+    brand: printer.brand,
+    model: printer.model,
+    department_name: printer.department_id.name,
+    status_name: printer.status_id.name,
+    last_refill: printer.last_refill,
+    last_maintenance: printer.last_maintenance,
+    last_check: printer.last_check,
+  };
+}
+
+export function createPreviewPublicPrinterRequest(
+  qrToken: string,
+  payload: PublicPrinterRequestPayload
+): PublicPrinterRequestResponse {
+  const printer = initialPrintersApi.find((item) => item.qr_token === qrToken);
+  if (!printer) throw new ApiError(404, "Printer not found");
+
+  const requesterName = payload.requester_name.trim();
+  if (requesterName.length < 2 || requesterName.length > 100) {
+    throw new ApiError(422, "Informe seu nome (mínimo 2 caracteres).");
+  }
+
+  const notes = payload.notes?.trim() || null;
+  if (notes && notes.length > 500) {
+    throw new ApiError(422, "Observação deve ter no máximo 500 caracteres.");
+  }
+
+  const cooldownKey = `${printer.id}:${payload.request_type}`;
+  const now = Date.now();
+  const lastRequestAt = previewRequestCooldowns.get(cooldownKey);
+  if (lastRequestAt !== undefined && now - lastRequestAt < PREVIEW_REQUEST_COOLDOWN_MS) {
+    throw new ApiError(
+      429,
+      "Já existe uma solicitação recente deste tipo para esta impressora. Aguarde alguns minutos."
+    );
+  }
+
+  const alertType =
+    payload.request_type === "recarga" ? "solicitacao_recarga" : "solicitacao_manutencao";
+  const label = payload.request_type === "recarga" ? "recarga" : "manutenção";
+  const message = `Solicitação de ${label} via QR Code por ${requesterName}${notes ? `: ${notes}` : ""}`;
+  const date = todayIso();
+
+  initialAlertHistory.unshift({
+    id: Math.max(0, ...initialAlertHistory.map((item) => item.id)) + 1,
+    printer_id: printer.id,
+    date,
+    alert_type: alertType,
+    description: message,
+  });
+  previewRequestCooldowns.set(cooldownKey, now);
+
+  return {
+    alert_type: alertType,
+    printer_name: printer.name,
+    requester_name: requesterName,
+    date,
+    message,
+  };
+}
+
+export function getPreviewPrinterByQrToken(qrToken: string): PrinterApi {
+  const printer = initialPrintersApi.find((item) => item.qr_token === qrToken);
+  if (!printer) throw new ApiError(404, "printer not found");
+  return { ...printer };
+}
+
+export function regeneratePreviewPrinterQrToken(printerId: number): PrinterQrTokenResponse {
+  const printer = findPreviewPrinter(printerId);
+  if (!printer) throw new ApiError(404, "printer not found");
+  const nextToken = generatePreviewQrToken(printer.id, printer.qr_token);
+  printer.qr_token = nextToken;
+  return { id: printer.id, qr_token: nextToken };
+}
+
+export function createPreviewRefillHistory(payload: RefillHistoryPayload): RefillHistory {
+  const printer = findPreviewPrinter(payload.printer_id);
+  if (!printer) throw new ApiError(404, "Printer not found");
+  const created: RefillHistory = {
+    id: Math.max(0, ...initialRefillHistory.map((item) => item.id)) + 1,
+    ...payload,
+  };
+  initialRefillHistory.unshift(created);
+  if (!printer.last_refill || payload.date >= printer.last_refill) {
+    printer.last_refill = payload.date;
+  }
+  return { ...created };
+}
+
+export function createPreviewMaintenanceHistory(
+  payload: MaintenanceHistoryPayload
+): MaintenanceHistory {
+  const printer = findPreviewPrinter(payload.printer_id);
+  if (!printer) throw new ApiError(404, "Printer not found");
+  const created: MaintenanceHistory = {
+    id: Math.max(0, ...initialMaintenanceHistory.map((item) => item.id)) + 1,
+    ...payload,
+  };
+  initialMaintenanceHistory.unshift(created);
+  if (!printer.last_maintenance || payload.date >= printer.last_maintenance) {
+    printer.last_maintenance = payload.date;
+  }
+  return { ...created };
+}
+
+export function createPreviewTrashHistory(
+  payload: PrinterTrashHistoryPayload
+): PrinterTrashHistory {
+  const printer = findPreviewPrinter(payload.printer_id);
+  if (!printer) throw new ApiError(404, "Printer not found");
+  const created: PrinterTrashHistory = {
+    id: Math.max(0, ...initialTrashHistory.map((item) => item.id)) + 1,
+    ...payload,
+  };
+  initialTrashHistory.unshift(created);
+  return { ...created };
 }

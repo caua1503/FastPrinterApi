@@ -34,7 +34,7 @@ export interface AutocompleteInputProps {
 }
 
 const inputBaseClasses =
-  "h-9 w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors outline-none focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50";
+  "h-9 w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-base sm:text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors outline-none focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50";
 
 export function AutocompleteInput({
   id,
@@ -307,7 +307,7 @@ export function AutocompleteInput({
             aria-label="Limpar"
             onMouseDown={(event) => event.preventDefault()}
             onClick={handleClear}
-            className="t-press absolute right-2 inline-flex size-6 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+            className="t-press absolute right-2 inline-flex size-6 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
           >
             <X className="size-3.5" aria-hidden="true" />
           </button>
@@ -418,7 +418,7 @@ export function AutocompleteInput({
                 type="button"
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={closeDropdown}
-                className="t-press flex w-full items-center gap-1 border-t border-[var(--border-subtle)] px-3 py-2 text-left text-xs text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+                className="t-press flex w-full items-center gap-1 border-t border-[var(--border-subtle)] px-3 py-2 text-left text-xs text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]/40"
               >
                 <span>Cadastrar novo:</span>
                 <span className="truncate font-medium text-[var(--text-primary)]">
