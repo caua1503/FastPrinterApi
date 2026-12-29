@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { createPortal, flushSync } from "react-dom";
 import {
   ArrowRightLeft,
   ChevronDown,
@@ -14,6 +15,7 @@ import {
   Usb,
   Wrench,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import { isPreviewMode } from "../config/env";
 import { useAuth } from "../context/AuthContext";
@@ -55,7 +57,7 @@ import type {
 import { AutocompleteInput, type AutocompleteOption } from "../components/ui/AutocompleteInput";
 import { CopyableIp, CopyableText } from "../components/ui/CopyableText";
 import { EmptyState } from "../components/ui/EmptyState";
-import { Modal } from "../components/ui/Modal";
+import { acquireBodyScrollLock, Modal } from "../components/ui/Modal";
 import { Badge, type StatusTone } from "../components/ui/StatusBadge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent } from "../components/ui/card";
@@ -1143,6 +1145,368 @@ function DeletePrinterModal({
   );
 }
 
+type ServiceActionType = "refill" | "trash" | "maintenance" | "visit";
+
+interface ServiceMenuItem {
+  id: ServiceActionType | "history";
+  label: string;
+  icon: LucideIcon;
+  dividerBefore?: boolean;
+}
+
+const SERVICE_MENU_ITEMS: ServiceMenuItem[] = [
+  { id: "refill", label: "Recarga / Troca de insumo", icon: Droplets },
+  { id: "trash", label: "Limpeza de lixeira", icon: Trash2 },
+  { id: "maintenance", label: "Manutenção", icon: Wrench },
+  { id: "visit", label: "Visita técnica", icon: ClipboardCheck },
+  {
+    id: "history",
+    label: "Ver histórico de serviços",
+    icon: History,
+    dividerBefore: true,
+  },
+];
+
+function useIsMobileViewport(): boolean {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(max-width: 639px)").matches : false
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(max-width: 639px)");
+    const update = () => setIsMobile(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
+  return isMobile;
+}
+
+interface PrinterServiceMenuProps {
+  printer: PrinterApi;
+  isOpen: boolean;
+  onToggle: () => void;
+  onClose: () => void;
+  onSelectService: (type: ServiceActionType, printerId: number) => void;
+  onViewHistory: (printerId: number) => void;
+  triggerSize?: "sm" | "default";
+  triggerClassName?: string;
+}
+
+function PrinterServiceMenu({
+  printer,
+  isOpen,
+  onToggle,
+  onClose,
+  onSelectService,
+  onViewHistory,
+  triggerSize = "sm",
+  triggerClassName,
+}: PrinterServiceMenuProps) {
+  const menuId = useId();
+  const titleId = useId();
+  const isMobile = useIsMobileViewport();
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const shouldRestoreFocusRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  const [popoverPos, setPopoverPos] = useState<{
+    top?: number;
+    bottom?: number;
+    left: number;
+    openUpward: boolean;
+  } | null>(null);
+
+  const closeWithFocusRestore = useCallback(() => {
+    shouldRestoreFocusRef.current = true;
+    onCloseRef.current();
+  }, []);
+
+  const handleSelectItem = (item: ServiceMenuItem) => {
+    shouldRestoreFocusRef.current = false;
+    flushSync(() => {
+      onClose();
+    });
+    if (item.id === "history") {
+      onViewHistory(printer.id);
+    } else {
+      onSelectService(item.id, printer.id);
+    }
+  };
+
+  useEffect(() => {
+    if (!isOpen || !isMobile || typeof document === "undefined") return;
+    const releaseScrollLock = acquireBodyScrollLock();
+    panelRef.current?.focus({ preventScroll: true });
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closeWithFocusRestore();
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      releaseScrollLock();
+      if (shouldRestoreFocusRef.current) {
+        shouldRestoreFocusRef.current = false;
+        triggerRef.current?.focus({ preventScroll: true });
+      }
+    };
+  }, [isOpen, isMobile, closeWithFocusRestore]);
+
+  useLayoutEffect(() => {
+    if (!isOpen || isMobile || typeof window === "undefined") {
+      setPopoverPos(null);
+      return;
+    }
+
+    const triggerEl = triggerRef.current;
+    if (!triggerEl) return;
+
+    const updatePosition = () => {
+      const rect = triggerEl.getBoundingClientRect();
+      const menuEl = panelRef.current;
+      const viewportPadding = 12;
+      const gap = 6;
+      const maxWidth = Math.max(200, window.innerWidth - viewportPadding * 2);
+      const menuWidth = Math.min(Math.max(menuEl?.offsetWidth || 236, 230), maxWidth);
+      const menuHeight = menuEl?.offsetHeight || 210;
+
+      const left = Math.max(
+        viewportPadding,
+        Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - viewportPadding)
+      );
+
+      const spaceBelow = window.innerHeight - rect.bottom - viewportPadding - gap;
+      const spaceAbove = rect.top - viewportPadding - gap;
+      const openUpward = spaceBelow < menuHeight && spaceAbove > spaceBelow;
+
+      setPopoverPos(
+        openUpward
+          ? { bottom: window.innerHeight - rect.top + gap, left, openUpward: true }
+          : { top: rect.bottom + gap, left, openUpward: false }
+      );
+    };
+
+    updatePosition();
+    const rafId = window.requestAnimationFrame(updatePosition);
+    panelRef.current?.focus({ preventScroll: true });
+
+    const handleMouseDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (
+        panelRef.current?.contains(target) ||
+        triggerRef.current?.contains(target)
+      ) {
+        return;
+      }
+      shouldRestoreFocusRef.current = false;
+      onCloseRef.current();
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closeWithFocusRestore();
+        return;
+      }
+
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const items = itemRefs.current.filter(
+          (el): el is HTMLButtonElement => el !== null
+        );
+        if (items.length === 0) return;
+        const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+        const nextIndex =
+          event.key === "ArrowDown"
+            ? currentIndex < 0
+              ? 0
+              : (currentIndex + 1) % items.length
+            : currentIndex <= 0
+              ? items.length - 1
+              : currentIndex - 1;
+        items[nextIndex]?.focus();
+      }
+    };
+
+    const handleResize = () => {
+      shouldRestoreFocusRef.current = false;
+      onCloseRef.current();
+    };
+
+    const handleScroll = (event: Event) => {
+      if (
+        event.target instanceof Node &&
+        panelRef.current?.contains(event.target)
+      ) {
+        return;
+      }
+      shouldRestoreFocusRef.current = false;
+      onCloseRef.current();
+    };
+
+    document.addEventListener("mousedown", handleMouseDown);
+    document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("resize", handleResize);
+    window.addEventListener("scroll", handleScroll, true);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      document.removeEventListener("mousedown", handleMouseDown);
+      document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("resize", handleResize);
+      window.removeEventListener("scroll", handleScroll, true);
+      if (shouldRestoreFocusRef.current) {
+        shouldRestoreFocusRef.current = false;
+        triggerRef.current?.focus({ preventScroll: true });
+      }
+    };
+  }, [isOpen, isMobile, closeWithFocusRestore]);
+
+  return (
+    <>
+      <Button
+        ref={triggerRef}
+        type="button"
+        variant="secondary"
+        size={triggerSize}
+        className={triggerClassName}
+        aria-haspopup="menu"
+        aria-expanded={isOpen}
+        aria-controls={isOpen ? menuId : undefined}
+        aria-label={`Ações de serviço para ${printer.name}`}
+        onClick={onToggle}
+      >
+        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+        <span>Serviço</span>
+        <ChevronDown className="w-3 h-3 opacity-80" aria-hidden="true" />
+      </Button>
+
+      {isOpen &&
+        typeof document !== "undefined" &&
+        (isMobile
+          ? createPortal(
+              <div
+                onMouseDown={(event) => {
+                  if (event.target === event.currentTarget) {
+                    closeWithFocusRestore();
+                  }
+                }}
+                className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-[2px] flex items-end"
+              >
+                <div
+                  ref={panelRef}
+                  id={menuId}
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby={titleId}
+                  tabIndex={-1}
+                  className="t-panel-reveal w-full rounded-t-2xl bg-[var(--bg-surface)] border-t border-[var(--border)] shadow-2xl pb-[max(0.75rem,env(safe-area-inset-bottom))] outline-none"
+                >
+                  <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[var(--border-subtle)]">
+                    <h3
+                      id={titleId}
+                      className="min-w-0 truncate text-sm font-semibold text-[var(--text-primary)]"
+                    >
+                      {printer.name}
+                    </h3>
+                    <button
+                      type="button"
+                      aria-label="Fechar menu de serviços"
+                      onClick={closeWithFocusRestore}
+                      className="t-press shrink-0 -mr-1.5 inline-flex size-9 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                    >
+                      <X className="size-4" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <div className="py-1.5">
+                    {SERVICE_MENU_ITEMS.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <div key={item.id}>
+                          {item.dividerBefore && (
+                            <div
+                              className="my-1 border-t border-[var(--border-subtle)]"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleSelectItem(item)}
+                            className="flex items-center gap-3 w-full min-h-11 px-4 py-3 text-left text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]/40"
+                          >
+                            <Icon className="size-4 shrink-0" aria-hidden="true" />
+                            <span>{item.label}</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>,
+              document.body
+            )
+          : createPortal(
+              <div
+                ref={panelRef}
+                id={menuId}
+                role="menu"
+                aria-label={`Serviços para ${printer.name}`}
+                tabIndex={-1}
+                style={{
+                  position: "fixed",
+                  top: popoverPos?.top,
+                  bottom: popoverPos?.bottom,
+                  left: popoverPos?.left ?? -9999,
+                  transformOrigin: popoverPos?.openUpward ? "bottom right" : "top right",
+                  visibility: popoverPos ? "visible" : "hidden",
+                }}
+                className="t-dropdown z-[60] min-w-[230px] max-w-[calc(100vw-1.5rem)] rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] p-1.5 shadow-xl ring-1 ring-black/10 outline-none"
+              >
+                {SERVICE_MENU_ITEMS.map((item, index) => {
+                  const Icon = item.icon;
+                  return (
+                    <div key={item.id}>
+                      {item.dividerBefore && (
+                        <div
+                          className="my-1 border-t border-[var(--border-subtle)]"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <button
+                        ref={(el) => {
+                          itemRefs.current[index] = el;
+                        }}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => handleSelectItem(item)}
+                        className="flex items-center gap-2.5 w-full px-2.5 py-2 rounded-lg text-left text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                      >
+                        <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span className="whitespace-nowrap">{item.label}</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>,
+              document.body
+            ))}
+    </>
+  );
+}
+
 export function ImpressorasPage() {
   const { hasRole } = useAuth();
   const { searchParams, navigateToPage } = useRouter();
@@ -1187,27 +1551,6 @@ export function ImpressorasPage() {
     printerId: number;
   } | null>(null);
   const [serviceMenuKey, setServiceMenuKey] = useState<string | null>(null);
-  const serviceMenuRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!serviceMenuKey) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setServiceMenuKey(null);
-      }
-    };
-    const handleClickOutside = (e: MouseEvent) => {
-      if (serviceMenuRef.current && !serviceMenuRef.current.contains(e.target as Node)) {
-        setServiceMenuKey(null);
-      }
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => {
-      document.removeEventListener("keydown", handleKeyDown);
-      document.removeEventListener("mousedown", handleClickOutside);
-    };
-  }, [serviceMenuKey]);
 
   const printerIdParam = useMemo(() => {
     const raw = searchParams.get("impressora")?.trim();
@@ -1225,94 +1568,27 @@ export function ImpressorasPage() {
   }, [printerIdParam, printers]);
 
   const openServiceAction = (
-    type: "refill" | "trash" | "maintenance" | "visit",
+    type: ServiceActionType,
     printerId: number
   ) => {
-    setServiceMenuKey(null);
     setActiveService({ type, printerId });
   };
 
   const renderServiceDropdown = (printer: PrinterApi, scope: "mobile" | "desktop") => {
     const key = `${scope}-${printer.id}`;
-    const isOpen = serviceMenuKey === key;
-
     return (
-      <div
-        ref={isOpen ? serviceMenuRef : null}
-        className="relative inline-flex"
-      >
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          aria-haspopup="menu"
-          aria-expanded={isOpen}
-          aria-label={`Ações de serviço para ${printer.name}`}
-          onClick={() => setServiceMenuKey((prev) => (prev === key ? null : key))}
-        >
-          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Serviço</span>
-          <ChevronDown className="w-3 h-3 opacity-80" aria-hidden="true" />
-        </Button>
-
-        {isOpen && (
-          <div
-            role="menu"
-            aria-label={`Serviços para ${printer.name}`}
-            className="t-dropdown absolute right-0 top-full mt-1.5 w-56 max-w-[calc(100vw-1.5rem)] rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] p-1.5 shadow-sm z-30"
-          >
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => openServiceAction("refill", printer.id)}
-              className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
-            >
-              <Droplets className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">Recarga / Troca de insumo</span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => openServiceAction("trash", printer.id)}
-              className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
-            >
-              <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">Limpeza de lixeira</span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => openServiceAction("maintenance", printer.id)}
-              className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
-            >
-              <Wrench className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">Manutenção</span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => openServiceAction("visit", printer.id)}
-              className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
-            >
-              <ClipboardCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">Visita técnica</span>
-            </button>
-            <div className="my-1 border-t border-[var(--border-subtle)]" aria-hidden="true" />
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setServiceMenuKey(null);
-                navigateToPage("servicos", { query: { impressora: String(printer.id) } });
-              }}
-              className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
-            >
-              <History className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">Ver histórico de serviços</span>
-            </button>
-          </div>
-        )}
-      </div>
+      <PrinterServiceMenu
+        printer={printer}
+        isOpen={serviceMenuKey === key}
+        onToggle={() => setServiceMenuKey((prev) => (prev === key ? null : key))}
+        onClose={() => setServiceMenuKey(null)}
+        onSelectService={openServiceAction}
+        onViewHistory={(id) =>
+          navigateToPage("servicos", { query: { impressora: String(id) } })
+        }
+        triggerSize={scope === "mobile" ? "default" : "sm"}
+        triggerClassName={scope === "mobile" ? "h-9 px-3 whitespace-nowrap shrink-0" : undefined}
+      />
     );
   };
 
@@ -2272,29 +2548,31 @@ export function ImpressorasPage() {
                         </div>
 
                         {canManage && (
-                          <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t border-[var(--border-subtle)]">
+                          <div className="flex items-center justify-between gap-2 pt-3 border-t border-[var(--border-subtle)]">
                             {renderServiceDropdown(printer, "mobile")}
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              aria-label={`Editar impressora ${printer.name}`}
-                              onClick={() => openEditModal(printer)}
-                            >
-                              <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                              <span>Editar</span>
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              aria-label={`Excluir impressora ${printer.name}`}
-                              className="hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
-                              onClick={() => openDeleteModal(printer)}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                              <span>Excluir</span>
-                            </Button>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`Editar impressora ${printer.name}`}
+                                title="Editar"
+                                onClick={() => openEditModal(printer)}
+                              >
+                                <Pencil className="w-4 h-4" aria-hidden="true" />
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`Excluir impressora ${printer.name}`}
+                                title="Excluir"
+                                className="hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+                                onClick={() => openDeleteModal(printer)}
+                              >
+                                <Trash2 className="w-4 h-4" aria-hidden="true" />
+                              </Button>
+                            </div>
                           </div>
                         )}
                       </div>
