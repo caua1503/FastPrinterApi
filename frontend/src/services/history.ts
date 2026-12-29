@@ -1,5 +1,18 @@
 import { apiRequest } from "./api";
+import { isPreviewMode } from "../config/env";
+import {
+  createPreviewVisit,
+  deletePreviewVisit,
+  listPreviewVisits,
+  resolvePreviewVisit,
+  updatePreviewVisit,
+} from "../data/mockData";
 import type {
+  PrinterVisit,
+  PrinterVisitCreatePayload,
+  PrinterVisitFilters,
+  PrinterVisitListResponse,
+  PrinterVisitUpdatePayload,
   AlertHistory,
   AlertHistoryListResponse,
   AlertHistoryPayload,
@@ -161,6 +174,81 @@ export function updateAlertHistory(
 
 export async function deleteAlertHistory(id: number): Promise<void> {
   await apiRequest<void>(`/api/v1/history/alert/${id}`, {
+    method: "DELETE",
+  });
+}
+
+function buildVisitQuery(filters?: PrinterVisitFilters): string {
+  const params = new URLSearchParams({
+    limit: String(filters?.limit ?? 100),
+    offset: String(filters?.offset ?? 0),
+    order_by: filters?.order_by ?? "desc",
+  });
+
+  if (filters?.printer_id !== undefined) {
+    params.set("printer_id", String(filters.printer_id));
+  }
+  if (filters?.only_open) {
+    params.set("only_open", "true");
+  }
+  if (filters?.due_until) {
+    params.set("due_until", filters.due_until);
+  }
+  if (filters?.time_start) {
+    params.set("time_start", filters.time_start);
+  }
+  if (filters?.time_end) {
+    params.set("time_end", filters.time_end);
+  }
+
+  return params.toString();
+}
+
+export async function listPrinterVisits(
+  filters?: PrinterVisitFilters,
+  signal?: AbortSignal
+): Promise<PrinterVisitListResponse> {
+  if (isPreviewMode) return listPreviewVisits(filters);
+  return apiRequest<PrinterVisitListResponse>(`/api/v1/history/visit?${buildVisitQuery(filters)}`, {
+    method: "GET",
+    signal,
+  });
+}
+
+export async function createPrinterVisit(
+  payload: PrinterVisitCreatePayload
+): Promise<PrinterVisit> {
+  if (isPreviewMode) return createPreviewVisit(payload);
+  return apiRequest<PrinterVisit>("/api/v1/history/visit", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function updatePrinterVisit(
+  id: number,
+  payload: PrinterVisitUpdatePayload
+): Promise<PrinterVisit> {
+  if (isPreviewMode) return updatePreviewVisit(id, payload);
+  return apiRequest<PrinterVisit>(`/api/v1/history/visit/${id}`, {
+    method: "PUT",
+    body: payload,
+  });
+}
+
+export async function resolvePrinterVisit(id: number): Promise<PrinterVisit> {
+  if (isPreviewMode) return resolvePreviewVisit(id);
+  return apiRequest<PrinterVisit>(`/api/v1/history/visit/${id}/resolve`, {
+    method: "POST",
+  });
+}
+
+export async function deletePrinterVisit(id: number): Promise<void> {
+  if (isPreviewMode) {
+    deletePreviewVisit(id);
+    return;
+  }
+  await apiRequest<void>(`/api/v1/history/visit/${id}`, {
     method: "DELETE",
   });
 }

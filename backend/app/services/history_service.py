@@ -25,7 +25,10 @@ from app.schemas.history_schema import (
     PrinterTrashHistorySchema,
     RefillHistorySchema,
     StatusHistorySchema,
+    VisitPlannedAction,
+    VisitResolvedReason,
 )
+from app.services.visit_service import close_open_visits_for_printer
 
 """
 
@@ -54,6 +57,15 @@ async def create_history_recharge(history: RefillHistorySchema, session: AsyncSe
     )
 
     session.add(history_db)
+    await close_open_visits_for_printer(
+        session,
+        exist_printer.id,
+        (VisitPlannedAction.recheck.value, VisitPlannedAction.refill.value),
+        VisitResolvedReason.refill.value,
+        event_date=history.date,
+    )
+    if exist_printer.forecast is not None and exist_printer.forecast <= history.date:
+        exist_printer.forecast = None
     await session.commit()
     await session.refresh(history_db)
     return history_db
@@ -133,6 +145,13 @@ async def create_history_maintenance(history: MaintenanceHistorySchema, session:
     )
 
     session.add(history_db)
+    await close_open_visits_for_printer(
+        session,
+        history.printer_id,
+        (VisitPlannedAction.recheck.value, VisitPlannedAction.maintenance.value),
+        VisitResolvedReason.maintenance.value,
+        event_date=history.date,
+    )
     await session.commit()
     await session.refresh(history_db)
     return history_db

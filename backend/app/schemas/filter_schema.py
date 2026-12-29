@@ -50,3 +50,12 @@ class FilterPrinter(FilterPrinterDefault):
 class FilterPrinterHistory(FilterBase2):
     printer_id: Optional[int] = Field(default=None)
     order_by: Optional[OrderBy] = Field(default=OrderBy.desc)
+
+
+class FilterPrinterVisit(FilterBase):
+    printer_id: Optional[int] = Field(default=None)
+    only_open: Optional[bool] = Field(default=None)
+    due_until: Optional[date] = Field(default=None)
+    time_start: Optional[date] = Field(default=None)
+    time_end: Optional[date] = Field(default=None)
+    order_by: Optional[OrderBy] = Field(default=OrderBy.desc)

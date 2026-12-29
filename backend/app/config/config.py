@@ -16,6 +16,8 @@ class Config(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int
     REFRESH_TOKEN_EXPIRE_DAYS: int
     PRINTER_MAINTENANCE_BATCH_SIZE: int
+    RELIABLE_REFILL_MIN_COUNT: int = 3
+    REFILL_WARNING_BUSINESS_DAYS: int = 3
     TIMEZONE: str = "America/Sao_Paulo"
     CORS_ORIGINS: str = "http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000,http://127.0.0.1:3001"
 

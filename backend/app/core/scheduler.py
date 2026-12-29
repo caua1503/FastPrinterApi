@@ -39,6 +39,17 @@ async def job_clean_refresh_tokens() -> None:
         logger.exception("Erro ao executar job_clean_refresh_tokens")
 
 
+async def job_check_due_printer_visits() -> None:
+    """Gera alertas de visitas vencidas e avisos proativos de recarga próxima."""
+    try:
+        from app.services.visit_service import generate_due_visit_alerts  # noqa: PLC0415
+
+        async for session in get_session():
+            await generate_due_visit_alerts(session)
+    except Exception:
+        logger.exception("Erro ao executar job_check_due_printer_visits")
+
+
 def create_scheduler() -> AsyncIOScheduler:
     """Cria e configura o AsyncIOScheduler com os jobs de manutenção e limpeza.
 
@@ -66,6 +77,13 @@ def create_scheduler() -> AsyncIOScheduler:
         job_clean_refresh_tokens,
         trigger=CronTrigger(hour=3, minute=0, day=1, timezone=config.TIMEZONE),
         id="clean_refresh_tokens",
+        replace_existing=True,
+    )
+
+    scheduler.add_job(
+        job_check_due_printer_visits,
+        trigger=CronTrigger(day_of_week="mon-fri", hour=2, minute=10, timezone=config.TIMEZONE),
+        id="check_due_printer_visits",
         replace_existing=True,
     )
 

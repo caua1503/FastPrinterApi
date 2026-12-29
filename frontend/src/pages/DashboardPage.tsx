@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
+  ClipboardCheck,
   Droplets,
   Plus,
   Printer as PrinterIcon,
@@ -21,11 +22,24 @@ import {
   initialRefillHistory,
   initialSupplies,
   initialSupplyTypes,
+  getPreviewDashboardVisitData,
 } from "../data/mockData";
 import { cn } from "../lib/utils";
 import { ApiError, fetchDashboardSummary } from "../services/api";
 import { listDepartments } from "../services/departments";
-import { listMaintenanceHistory, listRefillHistory } from "../services/history";
+import {
+  listMaintenanceHistory,
+  listRefillHistory,
+  resolvePrinterVisit,
+} from "../services/history";
+import {
+  FORECAST_SOURCE_LABELS,
+  PLANNED_ACTION_LABELS,
+  SUPPLY_LEVEL_LABELS,
+  SUPPLY_LEVEL_TONES,
+  formatDateBr,
+  isVisitOverdue,
+} from "../lib/visits";
 import { listPrinterMaintenanceInfo } from "../services/maintenance";
 import { listPrinters } from "../services/printers";
 import { listSupplies, listSupplyTypes } from "../services/supplies";
@@ -48,6 +62,7 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { KpiCard } from "../components/ui/KpiCard";
 import { Badge, type StatusTone } from "../components/ui/StatusBadge";
 import { UnderlineTabs, type TabItem } from "../components/ui/Tabs";
+import { VisitFormModal } from "../components/visits/VisitFormModal";
 
 interface DashboardPageProps {
   printers?: Printer[];
@@ -57,6 +72,7 @@ interface DashboardPageProps {
 
 type ActivityTab = "refills" | "maintenance";
 type HealthTab = "departments" | "supplies";
+type ForecastTab = "manual" | "forecasts";
 
 interface ActivityRow {
   key: string;
@@ -95,6 +111,11 @@ const HEALTH_TABS: TabItem<HealthTab>[] = [
   { value: "supplies", label: "Insumos" },
 ];
 
+const FORECAST_BASE_TABS: TabItem<ForecastTab>[] = [
+  { value: "manual", label: "Agenda manual" },
+  { value: "forecasts", label: "Previsões" },
+];
+
 const STATUS_TONES: Record<string, StatusTone> = {
   excelente: "ok",
   excellent: "ok",
@@ -130,6 +151,9 @@ const ALERT_DOT_CLASSES: Record<string, string> = {
   warning: "bg-[var(--status-warn)]",
   alerta: "bg-[var(--status-warn)]",
   atencao: "bg-[var(--status-warn)]",
+  troca_programada: "bg-[var(--status-warn)]",
+  visita_pendente: "bg-[var(--status-warn)]",
+  recarga_proxima: "bg-[var(--status-warn)]",
   bom: "bg-[var(--status-info)]",
   info: "bg-[var(--status-info)]",
   excelente: "bg-[var(--status-ok)]",
@@ -143,6 +167,9 @@ const ALERT_DEFAULT_LABELS: Record<string, string> = {
   critical: "Status crítico registrado",
   alerta: "Alerta operacional",
   atencao: "Requer atenção",
+  troca_programada: "Troca programada",
+  visita_pendente: "Visita pendente",
+  recarga_proxima: "Recarga próxima",
   info: "Registro informativo",
 };
 
@@ -364,6 +391,13 @@ export function DashboardPage({
   const [activityTab, setActivityTab] = useState<ActivityTab>("refills");
   const [healthTab, setHealthTab] = useState<HealthTab>("departments");
   const [forecastPulse, setForecastPulse] = useState(false);
+  const [forecastTab, setForecastTab] = useState<ForecastTab>("manual");
+  const [visitModalOpen, setVisitModalOpen] = useState(false);
+  const [resolvingVisitId, setResolvingVisitId] = useState<number | null>(null);
+  const [visitActionError, setVisitActionError] = useState<string | null>(null);
+  const [previewVisitData, setPreviewVisitData] = useState(() =>
+    isPreviewMode ? getPreviewDashboardVisitData() : null
+  );
 
   const [registerMenuOpen, setRegisterMenuOpen] = useState(false);
   const registerMenuRef = useRef<HTMLDivElement>(null);
@@ -540,6 +574,37 @@ export function DashboardPage({
       document.removeEventListener("mousedown", handleClickOutside);
     };
   }, [registerMenuOpen]);
+
+  const refreshVisits = useCallback(() => {
+    if (isPreviewMode) {
+      setPreviewVisitData(getPreviewDashboardVisitData());
+      return;
+    }
+    void loadDashboard(false);
+    void refreshAlertsCount();
+  }, [loadDashboard, refreshAlertsCount]);
+
+  const handleVisitSaved = () => {
+    setVisitModalOpen(false);
+    refreshVisits();
+  };
+
+  const handleResolveVisit = async (visitId: number) => {
+    setResolvingVisitId(visitId);
+    setVisitActionError(null);
+    try {
+      await resolvePrinterVisit(visitId);
+      refreshVisits();
+    } catch (err) {
+      setVisitActionError(
+        err instanceof ApiError && err.detail.trim()
+          ? err.detail
+          : "Não foi possível concluir a visita."
+      );
+    } finally {
+      setResolvingVisitId(null);
+    }
+  };
 
   const handleRefresh = () => {
     if (isPreviewMode) {
@@ -886,6 +951,22 @@ export function DashboardPage({
     return "Indisponível no momento";
   }, [monthlyRefillsTotal, canRegister]);
 
+  const visitData = isPreviewMode ? previewVisitData : summary;
+  const upcomingVisits = visitData?.upcoming_visits ?? [];
+  const overdueVisitsCount = visitData?.overdue_visits_count ?? 0;
+  const refillWarnings =
+    (isPreviewMode ? previewVisitData?.upcoming_refill_warnings : summary?.upcoming_refill_warnings) ??
+    [];
+  const forecastTabs = useMemo<TabItem<ForecastTab>[]>(
+    () =>
+      FORECAST_BASE_TABS.map((tab) =>
+        tab.value === "manual" && overdueVisitsCount > 0
+          ? { ...tab, count: overdueVisitsCount }
+          : tab
+      ),
+    [overdueVisitsCount]
+  );
+
   const isInitialLoading = !isPreviewMode && loading && !summary;
   const activeActivityRows = activityTab === "refills" ? refillRows : maintenanceRows;
   const maxSupplyCount = supplyUsageRows[0]?.count ?? 1;
@@ -1001,6 +1082,18 @@ export function DashboardPage({
                     <PrinterIcon className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Nova impressora</span>
                   </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setRegisterMenuOpen(false);
+                      setVisitModalOpen(true);
+                    }}
+                    className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                  >
+                    <ClipboardCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Visita</span>
+                  </button>
                 </div>
               )}
             </div>
@@ -1035,6 +1128,34 @@ export function DashboardPage({
 
           {(isPreviewMode || summary) && (
             <>
+              {refillWarnings.length > 0 && (
+                <div
+                  role="status"
+                  className="rounded-xl border border-[var(--status-warn)]/30 bg-[var(--status-warn-bg)] px-4 py-3 space-y-2"
+                >
+                  <p className="text-[13px] font-medium text-[var(--status-warn)]">
+                    {refillWarnings.length} impressora{refillWarnings.length === 1 ? "" : "s"}{" "}
+                    provavelmente próxima{refillWarnings.length === 1 ? "" : "s"} do fim do insumo — verifique
+                  </p>
+                  <ul className="space-y-1.5">
+                    {refillWarnings.map((warning) => (
+                      <li
+                        key={warning.printer_id}
+                        className="flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)]"
+                      >
+                        <span className="min-w-0 truncate font-medium text-[var(--text-primary)]">
+                          {warning.printer_name}
+                        </span>
+                        <span className="flex items-center gap-2 shrink-0">
+                          <span className="tabular-nums">{formatDateBr(warning.estimated_date)}</span>
+                          <Badge tone="neutral">{FORECAST_SOURCE_LABELS[warning.forecast_source]}</Badge>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                 <KpiCard
                   label="Saúde da frota"
@@ -1297,8 +1418,15 @@ export function DashboardPage({
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
                 <Card id="previsoes-widget" className={cn("min-w-0", forecastPulse && "t-focus-pulse")}>
-                  <CardHeader className="py-3.5 px-4 sm:px-5">
-                    <CardTitle>Próximas previsões</CardTitle>
+                  <CardHeader className="py-0 min-w-0">
+                    <UnderlineTabs
+                      items={forecastTabs}
+                      value={forecastTab}
+                      onChange={setForecastTab}
+                      ariaLabel="Agenda manual ou previsões"
+                      size="sm"
+                      className="border-b-0 min-w-0 flex-1"
+                    />
                     <CardAction>
                       <button
                         type="button"
@@ -1309,8 +1437,66 @@ export function DashboardPage({
                       </button>
                     </CardAction>
                   </CardHeader>
-                  <CardContent className={forecastItems.length === 0 ? "p-0" : "p-4 sm:p-5"}>
-                    {forecastItems.length === 0 ? (
+                  <CardContent
+                    className={
+                      (forecastTab === "manual" ? upcomingVisits.length : forecastItems.length) === 0
+                        ? "p-0"
+                        : "p-4 sm:p-5"
+                    }
+                  >
+                    {forecastTab === "manual" ? (
+                      upcomingVisits.length === 0 ? (
+                        <EmptyState message="Nenhuma visita pendente na agenda." />
+                      ) : (
+                        <div className="space-y-2">
+                          {visitActionError && (
+                            <p role="alert" className="text-xs text-[var(--status-danger)]">
+                              {visitActionError}
+                            </p>
+                          )}
+                          <div className="divide-y divide-[var(--border-subtle)]">
+                            {upcomingVisits.map((visit) => {
+                              const overdue = isVisitOverdue(visit.next_action_date);
+                              return (
+                                <div
+                                  key={visit.id}
+                                  className="flex flex-col items-stretch sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 py-3 first:pt-0 last:pb-0"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="text-[13px] font-medium leading-[1.3] text-[var(--text-primary)] truncate">
+                                      {visit.printer_name}
+                                    </div>
+                                    <div className="text-xs leading-[1.3] text-[var(--text-muted)] mt-0.5 truncate">
+                                      {visit.department_name} · {PLANNED_ACTION_LABELS[visit.planned_action]}
+                                    </div>
+                                  </div>
+                                  <div className="flex flex-wrap items-center sm:justify-end gap-2 shrink-0">
+                                    <Badge tone={SUPPLY_LEVEL_TONES[visit.supply_level]} dot>
+                                      {SUPPLY_LEVEL_LABELS[visit.supply_level]}
+                                    </Badge>
+                                    {overdue && <Badge tone="danger">Atrasada</Badge>}
+                                    <span className="text-xs tabular-nums text-[var(--text-secondary)]">
+                                      {formatDateBr(visit.next_action_date)}
+                                    </span>
+                                    {canRegister && (
+                                      <Button
+                                        type="button"
+                                        variant="secondary"
+                                        size="sm"
+                                        disabled={resolvingVisitId === visit.id}
+                                        onClick={() => void handleResolveVisit(visit.id)}
+                                      >
+                                        Concluir
+                                      </Button>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )
+                    ) : forecastItems.length === 0 ? (
                       <EmptyState message="Nenhuma previsão de manutenção disponível." />
                     ) : (
                       <div className="divide-y divide-[var(--border-subtle)]">
@@ -1504,6 +1690,14 @@ export function DashboardPage({
             </>
           )}
         </>
+      )}
+
+      {canRegister && visitModalOpen && (
+        <VisitFormModal
+          printers={apiPrinters}
+          onClose={() => setVisitModalOpen(false)}
+          onSaved={handleVisitSaved}
+        />
       )}
     </div>
   );
