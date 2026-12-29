@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import patch
 
 import pytest
@@ -8,14 +8,20 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import scheduler as scheduler_module
-from app.core.scheduler import create_scheduler, job_clean_refresh_tokens, job_update_all_printers_maintenance
+from app.core.scheduler import (
+    create_scheduler,
+    job_check_due_printer_visits,
+    job_clean_refresh_tokens,
+    job_update_all_printers_maintenance,
+)
 from app.models.auth_model import RefreshToken
+from app.models.history_model import AlertHistory, PrinterVisit
 from app.models.maintenance_model import PrinterMaintenanceInfo
 from app.models.user_model import User
 from app.schemas.user_schema import UsersRoleSchema
 
 # ── constantes ────────────────────────────────────────────────────────────────
-EXPECTED_JOB_COUNT = 2
+EXPECTED_JOB_COUNT = 3
 EXPECTED_MISFIRE_GRACE_TIME = 3600
 
 
@@ -68,14 +74,15 @@ async def recent_token(session: AsyncSession, user):
 # ── tests ─────────────────────────────────────────────────────────────────────
 
 
-def test_create_scheduler_registers_two_jobs():
-    """create_scheduler() deve registrar exatamente os 2 jobs esperados."""
+def test_create_scheduler_registers_three_jobs():
+    """create_scheduler() deve registrar exatamente os 3 jobs esperados."""
     scheduler = create_scheduler()
     jobs = {job.id: job for job in scheduler.get_jobs()}
 
     assert len(jobs) == EXPECTED_JOB_COUNT, f"Esperado {EXPECTED_JOB_COUNT} jobs, encontrado: {list(jobs.keys())}"
     assert "update_all_printers_maintenance" in jobs
     assert "clean_refresh_tokens" in jobs
+    assert "check_due_printer_visits" in jobs
 
 
 @pytest.mark.asyncio
@@ -120,6 +127,19 @@ def test_scheduler_clean_tokens_job_trigger():
     assert str(fields["day"]) == "1", "dia deve ser 1"
 
 
+def test_scheduler_visit_alerts_job_trigger():
+    """O job de visitas deve disparar de segunda a sexta às 02:10."""
+    scheduler = create_scheduler()
+    jobs = {job.id: job for job in scheduler.get_jobs()}
+    job = jobs["check_due_printer_visits"]
+
+    assert isinstance(job.trigger, CronTrigger)
+    fields = {field.name: field for field in job.trigger.fields}
+    assert str(fields["day_of_week"]) == "mon-fri", "day_of_week deve ser mon-fri"
+    assert str(fields["hour"]) == "2", "hora deve ser 2"
+    assert str(fields["minute"]) == "10", "minuto deve ser 10"
+
+
 @pytest.mark.asyncio
 async def test_job_clean_refresh_tokens_removes_old(session: AsyncSession, old_token, recent_token):
     """job_clean_refresh_tokens() deve remover tokens com expires_at < 20 dias atrás."""
@@ -157,11 +177,43 @@ async def test_job_update_all_printers_maintenance_runs_without_exception(sessio
 
 
 @pytest.mark.asyncio
+async def test_job_check_due_printer_visits_runs_without_exception(session: AsyncSession, printer):
+    """job_check_due_printer_visits() deve gerar AlertHistory para visita vencida sem lançar exceção."""
+    today = date.today()
+    visit = PrinterVisit(
+        printer_id=printer.id,
+        visit_date=today - timedelta(days=2),
+        supply_level="low",
+        planned_action="refill",
+        next_action_date=today,
+    )
+    session.add(visit)
+    await session.commit()
+
+    async def _patched_get_session():
+        yield session
+
+    with patch("app.core.scheduler.get_session", _patched_get_session):
+        await job_check_due_printer_visits()
+
+    alert = await session.scalar(
+        select(AlertHistory).where(
+            AlertHistory.printer_id == printer.id,
+            AlertHistory.alert_type == "troca_programada",
+        )
+    )
+    assert alert is not None, "AlertHistory troca_programada deve ter sido criado"
+    await session.refresh(visit)
+    assert visit.alerted_at is not None
+
+
+@pytest.mark.asyncio
 async def test_job_exception_does_not_propagate():
     """Uma falha dentro de um job NÃO deve propagar a exceção para o scheduler."""
     with patch("app.core.scheduler.get_session", side_effect=RuntimeError("simulando falha")):
         # Não deve lançar exceção
         await job_update_all_printers_maintenance()
+        await job_check_due_printer_visits()
 
     with patch("app.core.scheduler.AsyncSession", side_effect=RuntimeError("simulando falha no delete")):
         await job_clean_refresh_tokens()

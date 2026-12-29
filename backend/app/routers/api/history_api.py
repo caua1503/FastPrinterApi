@@ -6,19 +6,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import has_access
 from app.helpers.database_helper import get_session
-from app.schemas.filter_schema import FilterPrinterHistory
+from app.schemas.filter_schema import FilterPrinterHistory, FilterPrinterVisit
 from app.schemas.history_schema import (
     AlertHistorySchema,
     AlertHistorySchemaDB,
     ListAlertHistorySchema,
     ListMaintenanceHistorySchema,
     ListPrinterTrashHistorySchema,
+    ListPrinterVisitSchema,
     ListRefillHistorySchema,
     ListStatusHistorySchema,
     MaintenanceHistorySchema,
     MaintenanceHistorySchemaDB,
     PrinterTrashHistorySchema,
     PrinterTrashHistorySchemaDB,
+    PrinterVisitCreateSchema,
+    PrinterVisitSchemaDB,
+    PrinterVisitUpdateSchema,
     RefillHistorySchema,
     RefillHistorySchemaDB,
     StatusHistorySchema,
@@ -46,6 +50,14 @@ from app.services.history_service import (
     update_history_recharge,
     update_history_status,
     update_history_trash,
+)
+from app.services.visit_service import (
+    create_printer_visit,
+    delete_printer_visit,
+    get_printer_visit_by_id,
+    list_printer_visits,
+    resolve_printer_visit,
+    update_printer_visit,
 )
 
 history_router = APIRouter()
@@ -399,3 +411,87 @@ async def api_delete_history_status(
     Delete a history of status by id
     """
     return await delete_history_status(id, session)
+
+
+@history_router.get(
+    "/visit",
+    summary="List printer visits",
+    status_code=HTTPStatus.OK,
+    response_model=ListPrinterVisitSchema,
+)
+async def api_list_printer_visits(
+    session: Annotated[AsyncSession, Depends(get_session)],
+    filters: Annotated[FilterPrinterVisit, Query()],
+    current_user=has_access(),
+):
+    return await list_printer_visits(session, filters)
+
+
+@history_router.post(
+    "/visit",
+    summary="Create a printer visit",
+    status_code=HTTPStatus.CREATED,
+    response_model=PrinterVisitSchemaDB,
+)
+async def api_create_printer_visit(
+    payload: PrinterVisitCreateSchema,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    current_user=has_access(),
+):
+    return await create_printer_visit(session, payload, current_user)
+
+
+@history_router.get(
+    "/visit/{id}",
+    summary="Get a printer visit by id",
+    status_code=HTTPStatus.OK,
+    response_model=PrinterVisitSchemaDB,
+)
+async def api_get_printer_visit(
+    id: int,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    current_user=has_access(),
+):
+    return await get_printer_visit_by_id(session, id)
+
+
+@history_router.put(
+    "/visit/{id}",
+    summary="Update a printer visit by id",
+    status_code=HTTPStatus.OK,
+    response_model=PrinterVisitSchemaDB,
+)
+async def api_update_printer_visit(
+    id: int,
+    payload: PrinterVisitUpdateSchema,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    current_user=has_access(),
+):
+    return await update_printer_visit(session, id, payload)
+
+
+@history_router.post(
+    "/visit/{id}/resolve",
+    summary="Resolve an open printer visit",
+    status_code=HTTPStatus.OK,
+    response_model=PrinterVisitSchemaDB,
+)
+async def api_resolve_printer_visit(
+    id: int,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    current_user=has_access(),
+):
+    return await resolve_printer_visit(session, id)
+
+
+@history_router.delete(
+    "/visit/{id}",
+    summary="Delete a printer visit by id",
+    status_code=HTTPStatus.NO_CONTENT,
+)
+async def api_delete_printer_visit(
+    id: int,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    current_user=has_access(),
+):
+    return await delete_printer_visit(session, id)
