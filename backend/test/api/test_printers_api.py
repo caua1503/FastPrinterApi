@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from http import HTTPStatus
 
 import pytest
@@ -6,9 +6,11 @@ import pytest_asyncio
 import redis.asyncio as redis
 from sqlalchemy.exc import IntegrityError
 
+from app.config import get_config
 from app.helpers.database_helper import get_redis_client
 from app.main import app
 from app.models import Printer, PrinterMaintenanceInfo
+from app.models.history_model import PrinterVisit, RefillHistory
 from app.services.printer_service import PRINTER_SUGGESTIONS_CACHE_KEY, PRINTER_SUGGESTIONS_CACHE_TTL_SECONDS
 
 NONEXISTENT_ID = 99999
@@ -1138,3 +1140,172 @@ async def test_get_printers_filters_escape_like_wildcards(client, status, supply
     assert underscore_search.json()["total"] == 1
     assert underscore_search.json()["count"] == 1
     assert underscore_search.json()["printers"][0]["brand"] == "Brand_A"
+
+
+@pytest.mark.asyncio
+async def test_get_printers_and_detail_forecast_and_pending_visit(  # noqa: PLR0913, PLR0917
+    client,
+    session,
+    status,
+    supply,
+    department,
+    member_token,
+):
+    cfg = get_config()
+    today = date.today()
+    visit_next_date = today + timedelta(days=2)
+    system_next_date = today + timedelta(days=5)
+    manual_forecast_date = today + timedelta(days=7)
+    ignored_date = today + timedelta(days=14)
+
+    visit_printer = Printer(
+        name="Visit Precedence Printer",
+        description=None,
+        status_id=status.id,
+        supply_id=supply.id,
+        department_id=department.id,
+        brand="Brand",
+        model="Model",
+        connection_type="local",
+        forecast=ignored_date,
+        last_refill=None,
+        last_maintenance=None,
+        last_check=today,
+    )
+    system_printer = Printer(
+        name="System Forecast Printer",
+        description=None,
+        status_id=status.id,
+        supply_id=supply.id,
+        department_id=department.id,
+        brand="Brand",
+        model="Model",
+        connection_type="local",
+        forecast=ignored_date,
+        last_refill=None,
+        last_maintenance=None,
+        last_check=None,
+    )
+    manual_printer = Printer(
+        name="Manual Fallback Printer",
+        description=None,
+        status_id=status.id,
+        supply_id=supply.id,
+        department_id=department.id,
+        brand="Brand",
+        model="Model",
+        connection_type="local",
+        forecast=manual_forecast_date,
+        last_refill=None,
+        last_maintenance=None,
+        last_check=None,
+    )
+    session.add_all([visit_printer, system_printer, manual_printer])
+    await session.flush()
+
+    visit = PrinterVisit(
+        printer_id=visit_printer.id,
+        visit_date=today,
+        supply_level="critical_running",
+        planned_action="refill",
+        next_action_date=visit_next_date,
+        notes="Private visit note",
+    )
+    session.add(visit)
+    session.add_all([
+        PrinterMaintenanceInfo(
+            printer_id=visit_printer.id,
+            last_update=today,
+            next_refill=ignored_date,
+            next_cleaning=None,
+            refill_percentage=0.0,
+            cleaning_percentage=0.0,
+        ),
+        PrinterMaintenanceInfo(
+            printer_id=system_printer.id,
+            last_update=today,
+            next_refill=system_next_date,
+            next_cleaning=None,
+            refill_percentage=0.0,
+            cleaning_percentage=0.0,
+        ),
+        PrinterMaintenanceInfo(
+            printer_id=manual_printer.id,
+            last_update=today,
+            next_refill=ignored_date,
+            next_cleaning=None,
+            refill_percentage=0.0,
+            cleaning_percentage=0.0,
+        ),
+    ])
+    session.add_all([
+        RefillHistory(
+            printer_id=system_printer.id,
+            date=today - timedelta(days=idx + 1),
+            event_type="Refill",
+            supply_id=supply.id,
+            description=f"System refill {idx}",
+        )
+        for idx in range(cfg.RELIABLE_REFILL_MIN_COUNT)
+    ])
+    session.add_all([
+        RefillHistory(
+            printer_id=manual_printer.id,
+            date=today - timedelta(days=idx + 1),
+            event_type="Refill",
+            supply_id=supply.id,
+            description=f"Manual refill {idx}",
+        )
+        for idx in range(cfg.RELIABLE_REFILL_MIN_COUNT - 1)
+    ])
+    await session.commit()
+
+    headers = {"Authorization": f"Bearer {member_token}"}
+    list_response = client.get("/api/v1/printer/", headers=headers)
+    assert list_response.status_code == HTTPStatus.OK
+    by_id = {item["id"]: item for item in list_response.json()["printers"]}
+
+    expected_pending_visit = {
+        "id": visit.id,
+        "visit_date": today.isoformat(),
+        "supply_level": "critical_running",
+        "planned_action": "refill",
+        "next_action_date": visit_next_date.isoformat(),
+    }
+
+    for printer_obj, expected_payload in (
+        (
+            visit_printer,
+            {
+                "pending_visit": expected_pending_visit,
+                "effective_next_refill": visit_next_date.isoformat(),
+                "forecast_source": "visit",
+                "is_forecast_reliable": False,
+            },
+        ),
+        (
+            system_printer,
+            {
+                "pending_visit": None,
+                "effective_next_refill": system_next_date.isoformat(),
+                "forecast_source": "system",
+                "is_forecast_reliable": True,
+            },
+        ),
+        (
+            manual_printer,
+            {
+                "pending_visit": None,
+                "effective_next_refill": manual_forecast_date.isoformat(),
+                "forecast_source": "manual",
+                "is_forecast_reliable": False,
+            },
+        ),
+    ):
+        detail_response = client.get(f"/api/v1/printer/{printer_obj.id}", headers=headers)
+        assert detail_response.status_code == HTTPStatus.OK
+        for payload in (by_id[printer_obj.id], detail_response.json()):
+            assert payload["pending_visit"] == expected_payload["pending_visit"]
+            assert payload["effective_next_refill"] == expected_payload["effective_next_refill"]
+            assert payload["forecast_source"] == expected_payload["forecast_source"]
+            assert payload["is_forecast_reliable"] is expected_payload["is_forecast_reliable"]

@@ -1,4 +1,5 @@
 import logging
+from datetime import date
 from http import HTTPStatus
 from typing import Optional
 
@@ -11,6 +12,7 @@ from sqlalchemy.orm import selectinload
 
 from app.helpers.redis_helper import redis_delete_value, redis_get_value_pydantic, redis_set_value_pydantic
 from app.models.department_model import Department
+from app.models.history_model import PrinterVisit
 from app.models.printer_model import Printer, Status
 from app.models.supply_model import Supply
 from app.schemas.filter_schema import FilterPrinterDefault, OrderBy, OrderByFieldPrinter
@@ -25,10 +27,12 @@ from app.schemas.printer_schema import (
     ModelSuggestionSchema,
     NameSuggestionSchema,
     PrinterConnectionType,
+    PrinterPendingVisitSummarySchema,
     PrinterSuggestionsSchema,
     StatusIdSchema,
     SupplyIdSchema,
 )
+from app.services.visit_service import get_printers_forecast_context, resolve_effective_refill_forecast
 
 logger = logging.getLogger(__name__)
 
@@ -232,6 +236,51 @@ async def create_printer(
     return FullPrinterSchemaDB.model_validate(db_printer)
 
 
+def _build_printer_public_schema(
+    printer: Printer,
+    open_visit: Optional[PrinterVisit],
+    system_next_refill: Optional[date],
+    refill_count: int,
+) -> FullPrinterPublicSchema:
+    effective_next_refill, forecast_source, is_reliable = resolve_effective_refill_forecast(
+        printer.forecast,
+        system_next_refill,
+        refill_count,
+        open_visit,
+    )
+    pending_visit_summary = None
+    if open_visit is not None and open_visit.next_action_date is not None:
+        pending_visit_summary = PrinterPendingVisitSummarySchema(
+            id=open_visit.id,
+            visit_date=open_visit.visit_date,
+            supply_level=open_visit.supply_level,
+            planned_action=open_visit.planned_action,
+            next_action_date=open_visit.next_action_date,
+        )
+
+    return FullPrinterPublicSchema(
+        id=printer.id,
+        supply_id=SupplyIdSchema(id=printer.supply.id, name=printer.supply.name),  # type: ignore
+        status_id=StatusIdSchema(id=printer.status.id, name=printer.status.status),  # type: ignore
+        department_id=DepartmentIdSchema(id=printer.department.id, name=printer.department.name),  # type: ignore
+        name=printer.name,
+        brand=printer.brand,
+        model=printer.model,
+        connection_type=printer.connection_type,
+        ip=printer.ip,
+        host_name=printer.host_name,
+        description=printer.description,
+        forecast=printer.forecast,
+        last_refill=printer.last_refill,
+        last_maintenance=printer.last_maintenance,
+        last_check=printer.last_check,
+        pending_visit=pending_visit_summary,
+        effective_next_refill=effective_next_refill,
+        forecast_source=forecast_source,
+        is_forecast_reliable=is_reliable,
+    )
+
+
 async def get_printers(session: AsyncSession, filters: FilterPrinterDefault):
     query = select(Printer)
 
@@ -289,24 +338,16 @@ async def get_printers(session: AsyncSession, filters: FilterPrinterDefault):
     )
 
     printers = (await session.scalars(query)).all()
+    open_visits, system_forecasts, refill_counts = await get_printers_forecast_context(
+        session, [printer.id for printer in printers]
+    )
 
     printers_public = [
-        FullPrinterPublicSchema(
-            id=printer.id,
-            supply_id=SupplyIdSchema(id=printer.supply.id, name=printer.supply.name),  # type: ignore
-            status_id=StatusIdSchema(id=printer.status.id, name=printer.status.status),  # type: ignore
-            department_id=DepartmentIdSchema(id=printer.department.id, name=printer.department.name),  # type: ignore
-            name=printer.name,
-            brand=printer.brand,
-            model=printer.model,
-            connection_type=printer.connection_type,
-            ip=printer.ip,
-            host_name=printer.host_name,
-            description=printer.description,
-            forecast=printer.forecast,
-            last_refill=printer.last_refill,
-            last_maintenance=printer.last_maintenance,
-            last_check=printer.last_check,
+        _build_printer_public_schema(
+            printer,
+            open_visits.get(printer.id),
+            system_forecasts.get(printer.id),
+            refill_counts.get(printer.id, 0),
         )
         for printer in printers
     ]
@@ -332,25 +373,13 @@ async def get_printer_id(session: AsyncSession, id: int):
             detail="printer not found",
         )
 
-    result = FullPrinterPublicSchema(
-        supply_id=SupplyIdSchema(id=printer.supply.id, name=printer.supply.name),  # type: ignore
-        status_id=StatusIdSchema(id=printer.status.id, name=printer.status.status),  # type: ignore
-        department_id=DepartmentIdSchema(id=printer.department.id, name=printer.department.name),  # type: ignore
-        id=printer.id,
-        name=printer.name,
-        brand=printer.brand,
-        model=printer.model,
-        connection_type=printer.connection_type,
-        ip=printer.ip,
-        host_name=printer.host_name,
-        description=printer.description,
-        forecast=printer.forecast,
-        last_refill=printer.last_refill,
-        last_maintenance=printer.last_maintenance,
-        last_check=printer.last_check,
+    open_visits, system_forecasts, refill_counts = await get_printers_forecast_context(session, [printer.id])
+    return _build_printer_public_schema(
+        printer,
+        open_visits.get(printer.id),
+        system_forecasts.get(printer.id),
+        refill_counts.get(printer.id, 0),
     )
-
-    return result
 
 
 async def delete_printer(session: AsyncSession, id: int, redis_client: Optional[redis.Redis] = None):
@@ -443,7 +472,9 @@ async def update_printer(
     existing_printer.department_id = printer.department_id if printer.department_id else existing_printer.department_id
     if "description" in printer.model_fields_set:
         existing_printer.description = printer.description
-    existing_printer.forecast = printer.forecast if printer.forecast else existing_printer.forecast
+    existing_printer.forecast = (
+        printer.forecast if "forecast" in printer.model_fields_set else existing_printer.forecast
+    )
     existing_printer.last_refill = printer.last_refill if printer.last_refill else existing_printer.last_refill
     existing_printer.last_maintenance = (
         printer.last_maintenance if printer.last_maintenance else existing_printer.last_maintenance

@@ -473,3 +473,32 @@ async def test_update_printer_shared_to_network_checks_ip_uniqueness_and_returns
     assert session.scalar.await_count == EXPECTED_UPDATE_CONFLICT_SCALAR_COUNT
     assert "FROM printer" in str(session.scalar.call_args_list[1].args[0])
     session.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("initial_forecast", "payload_kwargs", "expected_forecast"),
+    [
+        (date(2026, 1, 10), {"forecast": date(2026, 2, 20)}, date(2026, 2, 20)),
+        (date(2026, 1, 10), {"name": "P2"}, date(2026, 1, 10)),
+        (date(2026, 1, 10), {"forecast": None}, None),
+    ],
+    ids=["update_forecast", "preserve_omitted_forecast", "clear_forecast_none"],
+)
+async def test_update_printer_forecast_via_fields_set(initial_forecast, payload_kwargs, expected_forecast):
+    existing_printer = _make_existing_printer(forecast=initial_forecast)
+    session = AsyncMock()
+    session.scalar = AsyncMock(return_value=existing_printer)
+    payload = FullPrinterUpdateSchema(**payload_kwargs)
+
+    assert ("forecast" in payload.model_fields_set) is ("forecast" in payload_kwargs)
+
+    result = await update_printer(session, 1, payload, redis_client=AsyncMock())
+
+    if expected_forecast is None:
+        assert existing_printer.forecast is None
+        assert result.forecast is None
+    else:
+        assert existing_printer.forecast == expected_forecast
+        assert result.forecast == expected_forecast
+    session.commit.assert_awaited_once()

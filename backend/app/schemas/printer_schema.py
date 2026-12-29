@@ -1,6 +1,6 @@
 from datetime import date
 from enum import Enum
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
@@ -113,10 +113,22 @@ class FullPrinterSchemaDB(BaseModel):
     last_check: Optional[date] = None
 
 
+class PrinterPendingVisitSummarySchema(BaseModel):
+    id: int
+    visit_date: date
+    supply_level: str
+    planned_action: str
+    next_action_date: date
+
+
 class FullPrinterPublicSchema(FullPrinterSchemaDB):
     supply_id: SupplyIdSchema  # type: ignore
     status_id: StatusIdSchema  # type: ignore
     department_id: DepartmentIdSchema  # type: ignore
+    pending_visit: Optional[PrinterPendingVisitSummarySchema] = None
+    effective_next_refill: Optional[date] = None
+    forecast_source: Optional[Literal["visit", "system", "manual"]] = None
+    is_forecast_reliable: bool = False
 
 
 class ListFullPrinterPublicSchema(BaseModel):
