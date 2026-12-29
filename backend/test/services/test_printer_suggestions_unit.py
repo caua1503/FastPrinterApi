@@ -53,6 +53,7 @@ def _make_existing_printer(**overrides) -> SimpleNamespace:
         "connection_type": "network",
         "ip": "10.0.0.1",
         "host_name": None,
+        "qr_token": "test-qr-token",
         "brand": "HP",
         "department_id": 1,
         "description": None,
