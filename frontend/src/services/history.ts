@@ -1,6 +1,9 @@
 import { apiRequest } from "./api";
 import { isPreviewMode } from "../config/env";
 import {
+  createPreviewMaintenanceHistory,
+  createPreviewRefillHistory,
+  createPreviewTrashHistory,
   createPreviewVisit,
   deletePreviewVisit,
   listPreviewVisits,
@@ -59,7 +62,8 @@ export function listRefillHistory(
   );
 }
 
-export function createRefillHistory(payload: RefillHistoryPayload): Promise<RefillHistory> {
+export async function createRefillHistory(payload: RefillHistoryPayload): Promise<RefillHistory> {
+  if (isPreviewMode) return createPreviewRefillHistory(payload);
   return apiRequest<RefillHistory>("/api/v1/history/recharge", {
     method: "POST",
     body: payload,
@@ -92,9 +96,10 @@ export function listMaintenanceHistory(
   );
 }
 
-export function createMaintenanceHistory(
+export async function createMaintenanceHistory(
   payload: MaintenanceHistoryPayload
 ): Promise<MaintenanceHistory> {
+  if (isPreviewMode) return createPreviewMaintenanceHistory(payload);
   return apiRequest<MaintenanceHistory>("/api/v1/history/maintenance", {
     method: "POST",
     body: payload,
@@ -127,9 +132,10 @@ export function listTrashHistory(
   );
 }
 
-export function createTrashHistory(
+export async function createTrashHistory(
   payload: PrinterTrashHistoryPayload
 ): Promise<PrinterTrashHistory> {
+  if (isPreviewMode) return createPreviewTrashHistory(payload);
   return apiRequest<PrinterTrashHistory>("/api/v1/history/trash", {
     method: "POST",
     body: payload,

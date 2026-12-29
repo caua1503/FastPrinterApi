@@ -204,6 +204,7 @@ export interface PrinterApi {
   connection_type: PrinterConnectionType;
   ip: string | null;
   host_name: string | null;
+  qr_token: string;
   description: string | null;
   forecast: string | null;
   last_refill: string | null;
@@ -271,11 +272,44 @@ export interface PrinterMutationResponse {
   connection_type: PrinterConnectionType;
   ip: string | null;
   host_name: string | null;
+  qr_token: string;
   description: string | null;
   forecast: string | null;
   last_refill: string | null;
   last_maintenance: string | null;
   last_check: string | null;
+}
+
+export type PublicRequestType = "recarga" | "manutencao";
+
+export interface PublicPrinterInfo {
+  name: string;
+  brand: string;
+  model: string;
+  department_name: string;
+  status_name: string;
+  last_refill: string | null;
+  last_maintenance: string | null;
+  last_check: string | null;
+}
+
+export interface PublicPrinterRequestPayload {
+  request_type: PublicRequestType;
+  requester_name: string;
+  notes?: string | null;
+}
+
+export interface PublicPrinterRequestResponse {
+  alert_type: string;
+  printer_name: string;
+  requester_name: string;
+  date: string;
+  message: string;
+}
+
+export interface PrinterQrTokenResponse {
+  id: number;
+  qr_token: string;
 }
 
 export interface StatusItem {
