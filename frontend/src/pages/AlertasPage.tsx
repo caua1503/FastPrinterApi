@@ -32,7 +32,15 @@ const PERIOD_PRESETS: readonly { days: PeriodPreset; label: string }[] = [
   { days: 90, label: "90d" },
 ];
 
-const ALERT_TYPE_SUGGESTIONS = ["limpeza_urgente", "critico", "alerta", "info"] as const;
+const ALERT_TYPE_SUGGESTIONS = [
+  "limpeza_urgente",
+  "critico",
+  "alerta",
+  "info",
+  "troca_programada",
+  "visita_pendente",
+  "recarga_proxima",
+] as const;
 
 const ALERT_TONES: Record<string, StatusTone> = {
   critico: "danger",
@@ -47,6 +55,9 @@ const ALERT_TONES: Record<string, StatusTone> = {
   warning: "warn",
   alerta: "warn",
   atencao: "warn",
+  troca_programada: "warn",
+  visita_pendente: "warn",
+  recarga_proxima: "warn",
   bom: "info",
   info: "info",
   excelente: "ok",
@@ -60,6 +71,9 @@ const ALERT_LABELS: Record<string, string> = {
   critical: "Crítico",
   alerta: "Alerta",
   atencao: "Atenção",
+  troca_programada: "Troca programada",
+  visita_pendente: "Visita pendente",
+  recarga_proxima: "Recarga próxima",
   info: "Informativo",
   urgente: "Urgente",
   erro: "Erro",

@@ -7,7 +7,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { Check, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { isPreviewMode } from "../config/env";
 import { useAuth } from "../context/AuthContext";
 import {
@@ -21,9 +21,12 @@ import {
   createMaintenanceHistory,
   createTrashHistory,
   deleteMaintenanceHistory,
+  deletePrinterVisit,
   deleteTrashHistory,
   listMaintenanceHistory,
+  listPrinterVisits,
   listTrashHistory,
+  resolvePrinterVisit,
   updateMaintenanceHistory,
   updateTrashHistory,
 } from "../services/history";
@@ -32,16 +35,27 @@ import type {
   MaintenanceHistory,
   MaintenanceHistoryPayload,
   PrinterApi,
+  PrinterVisit,
   PrinterTrashHistory,
   PrinterTrashHistoryPayload,
 } from "../types";
+import { VisitFormModal } from "../components/visits/VisitFormModal";
 import { EmptyState } from "../components/ui/EmptyState";
+import { Badge } from "../components/ui/StatusBadge";
+import {
+  PLANNED_ACTION_LABELS,
+  RESOLVED_REASON_LABELS,
+  SUPPLY_LEVEL_LABELS,
+  SUPPLY_LEVEL_TONES,
+  formatDateBr,
+  isVisitOverdue,
+} from "../lib/visits";
 import { UnderlineTabs } from "../components/ui/Tabs";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
 import { Input, NativeSelect } from "../components/ui/input";
 
-type TabKey = "maintenance" | "trash";
+type TabKey = "maintenance" | "trash" | "visits";
 type PeriodPresetKey = "7d" | "30d" | "90d";
 
 const PERIOD_PRESETS: ReadonlyArray<{ key: PeriodPresetKey; label: string; days: number }> = [
@@ -142,6 +156,590 @@ function ModalDialog({
         </CardHeader>
         <CardContent className="overflow-y-auto flex-1 min-h-0">{children}</CardContent>
       </Card>
+    </div>
+  );
+}
+
+interface VisitsPanelProps {
+  printers: PrinterApi[];
+  printerById: Map<number, PrinterApi>;
+  canManage: boolean;
+}
+
+function VisitsPanel({ printers, printerById, canManage }: VisitsPanelProps) {
+  const [visits, setVisits] = useState<PrinterVisit[]>([]);
+  const [total, setTotal] = useState(0);
+  const [onlyOpen, setOnlyOpen] = useState(false);
+  const [printerFilter, setPrinterFilter] = useState("all");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingVisit, setEditingVisit] = useState<PrinterVisit | null>(null);
+  const [resolvingId, setResolvingId] = useState<number | null>(null);
+  const [deletingVisit, setDeletingVisit] = useState<PrinterVisit | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteSubmitting, setDeleteSubmitting] = useState(false);
+
+  const abortRef = useRef<AbortController | null>(null);
+  const hasLoadedRef = useRef(false);
+
+  const parsedPrinterFilter = printerFilter === "all" ? undefined : Number(printerFilter);
+
+  const loadVisits = useCallback(async () => {
+    if (!isPreviewMode && !canManage) {
+      setLoading(false);
+      return;
+    }
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    if (hasLoadedRef.current) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
+    setError(null);
+
+    try {
+      const response = await listPrinterVisits(
+        {
+          ...(onlyOpen ? { only_open: true } : {}),
+          ...(parsedPrinterFilter !== undefined ? { printer_id: parsedPrinterFilter } : {}),
+        },
+        controller.signal
+      );
+      if (!controller.signal.aborted) {
+        setVisits(response.visits);
+        setTotal(response.total);
+        hasLoadedRef.current = true;
+      }
+    } catch (err) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === "AbortError")
+      ) {
+        return;
+      }
+      setError(getErrorMessage(err, "Não foi possível carregar as visitas."));
+    } finally {
+      if (!controller.signal.aborted) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, [canManage, onlyOpen, parsedPrinterFilter]);
+
+  useEffect(() => {
+    void loadVisits();
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, [loadVisits]);
+
+  const filteredVisits = useMemo(() => {
+    const term = searchTerm.toLowerCase().trim();
+    if (!term) return visits;
+    return visits.filter((visit) => {
+      const printerName = printerById.get(visit.printer_id)?.name ?? "";
+      return (
+        printerName.toLowerCase().includes(term) ||
+        (visit.notes ?? "").toLowerCase().includes(term)
+      );
+    });
+  }, [visits, printerById, searchTerm]);
+
+  const hasActiveFilters = Boolean(searchTerm.trim() || printerFilter !== "all" || onlyOpen);
+
+  const handleClearFilters = () => {
+    setSearchTerm("");
+    setPrinterFilter("all");
+    setOnlyOpen(false);
+  };
+
+  const openCreate = () => {
+    setActionError(null);
+    setEditingVisit(null);
+    setFormOpen(true);
+  };
+
+  const openEdit = (visit: PrinterVisit) => {
+    setActionError(null);
+    setEditingVisit(visit);
+    setFormOpen(true);
+  };
+
+  const closeForm = () => {
+    setFormOpen(false);
+    setEditingVisit(null);
+  };
+
+  const handleSaved = () => {
+    closeForm();
+    void loadVisits();
+  };
+
+  const handleResolve = async (visit: PrinterVisit) => {
+    setActionError(null);
+    setResolvingId(visit.id);
+    try {
+      await resolvePrinterVisit(visit.id);
+      void loadVisits();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        setActionError("Visita não encontrada no servidor; a lista foi atualizada.");
+        void loadVisits();
+        return;
+      }
+      setActionError(getErrorMessage(err, "Não foi possível concluir a visita."));
+    } finally {
+      setResolvingId(null);
+    }
+  };
+
+  const closeDelete = () => {
+    if (deleteSubmitting) return;
+    setDeletingVisit(null);
+    setDeleteError(null);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deletingVisit) return;
+    setDeleteSubmitting(true);
+    setDeleteError(null);
+    try {
+      await deletePrinterVisit(deletingVisit.id);
+      setDeletingVisit(null);
+      void loadVisits();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        setDeletingVisit(null);
+        setActionError("Visita não encontrada no servidor; a lista foi atualizada.");
+        void loadVisits();
+        return;
+      }
+      setDeleteError(getErrorMessage(err, "Não foi possível excluir a visita."));
+    } finally {
+      setDeleteSubmitting(false);
+    }
+  };
+
+  const renderRowActions = (visit: PrinterVisit, printerName: string) => (
+    <div className="flex items-center justify-end gap-1">
+      {visit.planned_action !== "none" && !visit.resolved_at && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          disabled={resolvingId === visit.id}
+          aria-label={`Concluir visita de ${printerName} em ${formatDateBr(visit.visit_date)}`}
+          onClick={() => void handleResolve(visit)}
+        >
+          <Check className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>{resolvingId === visit.id ? "Concluindo..." : "Concluir"}</span>
+        </Button>
+      )}
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className="size-8"
+        aria-label={`Editar visita de ${printerName} em ${formatDateBr(visit.visit_date)}`}
+        title="Editar"
+        onClick={() => openEdit(visit)}
+      >
+        <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className="size-8 hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+        aria-label={`Excluir visita de ${printerName} em ${formatDateBr(visit.visit_date)}`}
+        title="Excluir"
+        onClick={() => {
+          setActionError(null);
+          setDeleteError(null);
+          setDeletingVisit(visit);
+        }}
+      >
+        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+      </Button>
+    </div>
+  );
+
+  const renderReturn = (visit: PrinterVisit) => {
+    if (!visit.next_action_date) return <span className="text-[var(--text-muted)]">—</span>;
+    const overdue = !visit.resolved_at && isVisitOverdue(visit.next_action_date);
+    return (
+      <span
+        className={cn(
+          "tabular-nums",
+          overdue ? "text-[var(--status-danger)] font-medium" : "text-[var(--text-secondary)]"
+        )}
+      >
+        {formatDateBr(visit.next_action_date)}
+      </span>
+    );
+  };
+
+  const renderStatus = (visit: PrinterVisit) => {
+    if (visit.resolved_at) {
+      return (
+        <div className="space-y-0.5">
+          <Badge tone="neutral">Concluída</Badge>
+          {visit.resolved_reason && (
+            <div className="text-xs text-[var(--text-muted)]">
+              {RESOLVED_REASON_LABELS[visit.resolved_reason]}
+            </div>
+          )}
+        </div>
+      );
+    }
+    if (visit.planned_action === "none") {
+      return <Badge tone="neutral">Registrada</Badge>;
+    }
+    return <Badge tone="warn">Pendente</Badge>;
+  };
+
+  if (loading) {
+    return (
+      <div className="space-y-4" aria-busy="true" aria-label="Carregando visitas">
+        <div className="h-9 w-full max-w-md rounded-lg bg-[var(--bg-subtle)] animate-pulse" />
+        <Card>
+          <CardContent className="p-0">
+            <div className="divide-y divide-[var(--border-subtle)]">
+              {Array.from({ length: 5 }).map((_, idx) => (
+                <div key={idx} className="flex items-center gap-4 px-4 sm:px-5 py-3">
+                  <div className="h-4 flex-1 max-w-36 rounded bg-[var(--bg-subtle)] animate-pulse" />
+                  <div className="h-5 w-20 rounded-full bg-[var(--bg-subtle)] animate-pulse" />
+                  <div className="h-4 flex-1 max-w-xs rounded bg-[var(--bg-subtle)] animate-pulse hidden sm:block" />
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      id="panel-visits"
+      role="tabpanel"
+      aria-label="Visitas"
+      className="space-y-3"
+    >
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+          <div className="relative min-w-0 w-full sm:w-auto sm:flex-1 sm:min-w-[180px] sm:max-w-[220px]">
+            <Search
+              className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none"
+              aria-hidden="true"
+            />
+            <Input
+              value={searchTerm}
+              onChange={(event) => setSearchTerm(event.target.value)}
+              placeholder="Buscar visita..."
+              aria-label="Buscar visita"
+              className="pl-9"
+            />
+          </div>
+          <div className="w-full sm:w-44">
+            <NativeSelect
+              value={printerFilter}
+              onChange={(event) => setPrinterFilter(event.target.value)}
+              aria-label="Filtrar por impressora"
+            >
+              <option value="all">Todas as impressoras</option>
+              {printers.map((printer) => (
+                <option key={printer.id} value={String(printer.id)}>
+                  {printer.name}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+          <button
+            type="button"
+            aria-pressed={onlyOpen}
+            onClick={() => setOnlyOpen((prev) => !prev)}
+            className={cn(
+              "t-press h-9 px-3 rounded-lg text-[13px] font-medium cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
+              onlyOpen
+                ? "bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--accent)]"
+                : "bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border)] hover:text-[var(--text-primary)]"
+            )}
+          >
+            Somente pendentes
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => void loadVisits()}
+            disabled={refreshing}
+          >
+            <RefreshCw
+              className={cn("w-3.5 h-3.5", refreshing && "animate-spin")}
+              aria-hidden="true"
+            />
+            <span>Atualizar</span>
+          </Button>
+          {canManage && (
+            <Button type="button" variant="primary" onClick={openCreate}>
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              <span>Nova visita</span>
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+        >
+          {error}
+        </div>
+      )}
+
+      {actionError && (
+        <div
+          role="alert"
+          className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+        >
+          {actionError}
+        </div>
+      )}
+
+      <Card>
+        <CardContent className="p-0">
+          {filteredVisits.length === 0 ? (
+            <EmptyState
+              message={
+                hasActiveFilters
+                  ? "Nenhuma visita encontrada para os filtros aplicados."
+                  : "Nenhuma visita registrada."
+              }
+              description={
+                hasActiveFilters
+                  ? "Ajuste a busca, a impressora ou o filtro de pendentes."
+                  : canManage
+                    ? "Use o botão Nova visita para registrar a primeira visita."
+                    : undefined
+              }
+              action={
+                hasActiveFilters ? (
+                  <Button type="button" variant="secondary" size="sm" onClick={handleClearFilters}>
+                    Limpar filtros
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : (
+            <>
+              <div className="md:hidden divide-y divide-[var(--border-subtle)]">
+                {filteredVisits.map((visit) => {
+                  const printer = printerById.get(visit.printer_id);
+                  const printerName = printer?.name ?? `Impressora #${visit.printer_id}`;
+
+                  return (
+                    <div key={visit.id} className="p-4 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-[13px] font-medium text-[var(--text-primary)] truncate">
+                            {printerName}
+                          </div>
+                          {printer?.department_id?.name && (
+                            <div className="text-xs text-[var(--text-muted)] truncate">
+                              {printer.department_id.name}
+                            </div>
+                          )}
+                        </div>
+                        <span className="text-xs text-[var(--text-secondary)] tabular-nums shrink-0">
+                          {formatDateBr(visit.visit_date)}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge tone={SUPPLY_LEVEL_TONES[visit.supply_level]}>
+                          {SUPPLY_LEVEL_LABELS[visit.supply_level]}
+                        </Badge>
+                        {renderStatus(visit)}
+                      </div>
+
+                      <div className="text-xs text-[var(--text-secondary)]">
+                        {PLANNED_ACTION_LABELS[visit.planned_action]} · {renderReturn(visit)}
+                      </div>
+
+                      {visit.notes?.trim() && (
+                        <p className="text-xs text-[var(--text-muted)] break-words">{visit.notes.trim()}</p>
+                      )}
+
+                      {canManage && (
+                        <div className="pt-1">{renderRowActions(visit, printerName)}</div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-[13px] border-collapse">
+                  <thead>
+                    <tr className="border-b border-[var(--border)]">
+                      <th className="text-left py-2.5 pl-5 pr-3 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
+                        Impressora
+                      </th>
+                      <th className="text-left py-2.5 px-3 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
+                        Data da visita
+                      </th>
+                      <th className="text-left py-2.5 px-3 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
+                        Nível observado
+                      </th>
+                      <th className="text-left py-2.5 px-3 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
+                        Ação planejada
+                      </th>
+                      <th className="text-left py-2.5 px-3 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
+                        Status
+                      </th>
+                      <th
+                        className={cn(
+                          "text-left py-2.5 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap",
+                          canManage ? "px-3" : "pl-3 pr-5"
+                        )}
+                      >
+                        Observações
+                      </th>
+                      {canManage && (
+                        <th className="text-right py-2.5 pl-3 pr-5 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
+                          Ações
+                        </th>
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredVisits.map((visit) => {
+                      const printer = printerById.get(visit.printer_id);
+                      const printerName = printer?.name ?? `Impressora #${visit.printer_id}`;
+
+                      return (
+                        <tr
+                          key={visit.id}
+                          className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
+                        >
+                          <td className="py-2.5 pl-5 pr-3 align-middle">
+                            <div className="font-medium text-[var(--text-primary)]">{printerName}</div>
+                            {printer?.department_id?.name && (
+                              <div className="text-xs text-[var(--text-muted)]">
+                                {printer.department_id.name}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 align-middle text-[var(--text-secondary)] tabular-nums whitespace-nowrap">
+                            {formatDateBr(visit.visit_date)}
+                          </td>
+                          <td className="py-2.5 px-3 align-middle">
+                            <Badge tone={SUPPLY_LEVEL_TONES[visit.supply_level]}>
+                              {SUPPLY_LEVEL_LABELS[visit.supply_level]}
+                            </Badge>
+                          </td>
+                          <td className="py-2.5 px-3 align-middle whitespace-nowrap">
+                            <div className="text-[var(--text-primary)]">
+                              {PLANNED_ACTION_LABELS[visit.planned_action]}
+                            </div>
+                            <div className="text-xs">{renderReturn(visit)}</div>
+                          </td>
+                          <td className="py-2.5 px-3 align-middle">{renderStatus(visit)}</td>
+                          <td
+                            className={cn(
+                              "py-2.5 align-middle max-w-xs text-[var(--text-secondary)]",
+                              canManage ? "px-3" : "pl-3 pr-5"
+                            )}
+                          >
+                            <div className="truncate" title={visit.notes?.trim() || undefined}>
+                              {visit.notes?.trim() || "—"}
+                            </div>
+                          </td>
+                          {canManage && (
+                            <td className="py-2.5 pl-3 pr-5 align-middle">
+                              {renderRowActions(visit, printerName)}
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </CardContent>
+      </Card>
+
+      {total > visits.length && (
+        <p className="text-xs text-[var(--text-muted)] tabular-nums">
+          Exibindo {visits.length} de {total} visitas.
+        </p>
+      )}
+
+      {canManage && formOpen && (
+        <VisitFormModal
+          printers={printers}
+          editingVisit={editingVisit}
+          defaultPrinterId={parsedPrinterFilter ?? null}
+          onClose={closeForm}
+          onSaved={handleSaved}
+        />
+      )}
+
+      {canManage && deletingVisit && (
+        <ModalDialog
+          titleId="delete-visit-modal-title"
+          title="Excluir visita"
+          description={`Tem certeza que deseja excluir a visita (${printerById.get(deletingVisit.printer_id)?.name ?? `Impressora #${deletingVisit.printer_id}`} em ${formatDateBr(deletingVisit.visit_date)})? Esta ação não pode ser desfeita.`}
+          disabled={deleteSubmitting}
+          onClose={closeDelete}
+        >
+          <div className="space-y-4">
+            {deleteError && (
+              <div
+                role="alert"
+                className="t-text-swap rounded-lg px-3 py-2 text-xs font-medium bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+              >
+                {deleteError}
+              </div>
+            )}
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                className="w-full sm:w-auto"
+                disabled={deleteSubmitting}
+                onClick={closeDelete}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                className="w-full sm:w-auto"
+                disabled={deleteSubmitting}
+                onClick={() => void handleConfirmDelete()}
+              >
+                {deleteSubmitting ? "Excluindo..." : "Excluir"}
+              </Button>
+            </div>
+          </div>
+        </ModalDialog>
+      )}
     </div>
   );
 }
@@ -824,7 +1422,7 @@ export function ManutencoesPage() {
 
   return (
     <div className="space-y-5">
-      {!isPreviewMode && error && (
+      {!isPreviewMode && error && activeTab !== "visits" && (
         <Card>
           <CardContent className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 py-4">
             <div className="space-y-0.5">
@@ -861,9 +1459,14 @@ export function ManutencoesPage() {
             items={[
               { value: "maintenance", label: "Manutenções", count: maintenanceCount },
               { value: "trash", label: "Limpeza de Lixeira", count: trashCount },
+              { value: "visits", label: "Visitas" },
             ]}
           />
 
+          {activeTab === "visits" ? (
+            <VisitsPanel printers={printers} printerById={printerById} canManage={canManage} />
+          ) : (
+            <>
           <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
               <div className="relative min-w-0 w-full sm:w-auto sm:flex-1 sm:min-w-[180px] sm:max-w-[220px]">
@@ -1433,6 +2036,8 @@ export function ManutencoesPage() {
                 )}
               </div>
             ))}
+            </>
+          )}
         </>
       )}
 

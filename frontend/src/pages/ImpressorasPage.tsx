@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { ArrowRightLeft, Pencil, Plus, RefreshCw, Search, Share2, Trash2, Usb, X } from "lucide-react";
+import { ArrowRightLeft, ClipboardCheck, Pencil, Plus, RefreshCw, Search, Share2, Trash2, Usb, X } from "lucide-react";
 import { isPreviewMode } from "../config/env";
 import { useAuth } from "../context/AuthContext";
 import { useRouter } from "../context/RouterContext";
@@ -9,8 +9,10 @@ import {
   initialPrintersApi,
   initialStatuses,
   initialSupplies,
+  upsertPreviewPrinter,
 } from "../data/mockData";
 import { normalizeSearchText } from "../lib/autocomplete";
+import { describePendingVisit, formatDayMonth } from "../lib/visits";
 import { cn } from "../lib/utils";
 import { ApiError } from "../services/api";
 import { listDepartments } from "../services/departments";
@@ -42,6 +44,7 @@ import { Badge, type StatusTone } from "../components/ui/StatusBadge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
 import { Input, NativeSelect } from "../components/ui/input";
+import { VisitFormModal } from "../components/visits/VisitFormModal";
 
 const STATUS_TONES: Record<string, StatusTone> = {
   excelente: "ok",
@@ -371,6 +374,58 @@ function MaintenanceForecastCell({ date, percentage, variant }: MaintenanceForec
   );
 }
 
+interface RefillForecastCellProps {
+  printer: PrinterApi;
+  fallbackDate: string | null | undefined;
+  fallbackPercentage: number | undefined;
+}
+
+function RefillForecastCell({ printer, fallbackDate, fallbackPercentage }: RefillForecastCellProps) {
+  const pending = printer.pending_visit;
+  const effective = printer.effective_next_refill;
+
+  if (pending) {
+    const { label, tone } = describePendingVisit(pending.planned_action, pending.next_action_date);
+    const candidateSubtext = printer.forecast_source === "visit" ? fallbackDate : (effective ?? fallbackDate);
+    const subtext = candidateSubtext && candidateSubtext !== pending.next_action_date ? candidateSubtext : null;
+    return (
+      <div className="space-y-0.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge tone={tone}>{label}</Badge>
+          <span className="text-[11px] text-[var(--text-muted)]">Visita</span>
+        </div>
+        {subtext && (
+          <div className="text-[11px] text-[var(--text-muted)] tabular-nums whitespace-nowrap">
+            Previsão: {formatDate(subtext)}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (effective && (printer.forecast_source === "system" || printer.forecast_source === "manual")) {
+    return (
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 whitespace-nowrap">
+        <span className="tabular-nums text-[var(--text-primary)]">{formatDate(effective)}</span>
+        <Badge tone="neutral" className="py-0 text-[10px] font-medium">
+          {printer.forecast_source === "system" ? "Sistema" : "Técnico"}
+        </Badge>
+      </div>
+    );
+  }
+
+  return <MaintenanceForecastCell date={fallbackDate} percentage={fallbackPercentage} variant="refill" />;
+}
+
+function LastVisitLabel({ lastCheck }: { lastCheck: string | null | undefined }) {
+  if (!lastCheck) return null;
+  return (
+    <span className="tabular-nums whitespace-nowrap text-[11px] text-[var(--text-muted)]">
+      Últ. visita: {formatDayMonth(lastCheck)}
+    </span>
+  );
+}
+
 interface PrinterFormModalProps {
   printer: PrinterApi | null;
   departments: Department[];
@@ -448,6 +503,7 @@ function PrinterFormModal({
     printer ? String(printer.status_id.id) : statuses[0] ? String(statuses[0].id) : ""
   );
   const [description, setDescription] = useState(printer?.description ?? "");
+  const [forecast, setForecast] = useState(printer?.forecast?.slice(0, 10) ?? "");
   const [validationError, setValidationError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -571,6 +627,7 @@ function PrinterFormModal({
       supply_id: parsedSupplyId,
       status_id: parsedStatusId,
       description: trimmedDescription || null,
+      forecast: forecast || null,
     });
   }
 
@@ -957,6 +1014,25 @@ function PrinterFormModal({
                   className={TEXTAREA_CLASSES}
                 />
               </div>
+
+              <div className="space-y-1.5 sm:col-span-2">
+                <label
+                  htmlFor="printer-forecast"
+                  className="block text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  Estimativa de próxima recarga (opcional)
+                </label>
+                <Input
+                  id="printer-forecast"
+                  type="date"
+                  disabled={submitting}
+                  value={forecast}
+                  onChange={(event) => setForecast(event.target.value)}
+                />
+                <p className="text-[11px] leading-snug text-[var(--text-muted)]">
+                  Usada como previsão até que 3 recargas sejam registradas.
+                </p>
+              </div>
             </div>
           </CardContent>
 
@@ -1110,6 +1186,8 @@ export function ImpressorasPage() {
   const [attentionFilter, setAttentionFilter] = useState(
     () => searchParams.get("atencao") === "1"
   );
+  const [pendingFilter, setPendingFilter] = useState(false);
+  const [visitPrinterId, setVisitPrinterId] = useState<number | null>(null);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingPrinter, setEditingPrinter] = useState<PrinterApi | null>(null);
@@ -1410,6 +1488,8 @@ export function ImpressorasPage() {
         if (tone !== "warn" && tone !== "danger") return false;
       }
 
+      if (pendingFilter && !printer.pending_visit) return false;
+
       if (supplyId !== null && printer.supply_id.id !== supplyId) return false;
 
       if (normalizedBrand && !normalizeSearchText(printer.brand).includes(normalizedBrand)) {
@@ -1441,18 +1521,21 @@ export function ImpressorasPage() {
     statusFilter,
     supplyFilter,
     attentionFilter,
+    pendingFilter,
     searchParams,
   ]);
 
   function buildPrinterApiRecord(
     mutated: PrinterMutationResponse,
-    payload: PrinterCreatePayload
+    payload: PrinterCreatePayload,
+    base?: PrinterApi
   ): PrinterApi {
     const dept = departments.find((d) => d.id === payload.department_id);
     const supply = supplies.find((s) => s.id === payload.supply_id);
     const st = statuses.find((item) => item.id === payload.status_id);
 
     return {
+      ...base,
       ...mutated,
       department_id: {
         id: mutated.department_id,
@@ -1530,7 +1613,7 @@ export function ImpressorasPage() {
       }
 
       if (editingPrinter) {
-        const updatedRecord: PrinterApi = {
+        const updatedRecord = upsertPreviewPrinter({
           ...editingPrinter,
           name: payload.name,
           brand: payload.brand,
@@ -1542,13 +1625,14 @@ export function ImpressorasPage() {
           department_id: { id: dept.id, name: dept.name },
           supply_id: { id: supply.id, name: supply.name },
           status_id: { id: st.id, name: st.status },
-        };
+          forecast: payload.forecast ?? null,
+        });
         setPrinters((prev) =>
           prev.map((item) => (item.id === editingPrinter.id ? updatedRecord : item))
         );
       } else {
         const nextId = printers.reduce((max, item) => Math.max(max, item.id), 0) + 1;
-        const createdRecord: PrinterApi = {
+        const createdRecord = upsertPreviewPrinter({
           id: nextId,
           name: payload.name,
           brand: payload.brand,
@@ -1560,11 +1644,11 @@ export function ImpressorasPage() {
           department_id: { id: dept.id, name: dept.name },
           supply_id: { id: supply.id, name: supply.name },
           status_id: { id: st.id, name: st.status },
-          forecast: null,
+          forecast: payload.forecast ?? null,
           last_refill: null,
           last_maintenance: null,
           last_check: null,
-        };
+        });
         setPrinters((prev) => [...prev, createdRecord]);
       }
 
@@ -1577,7 +1661,7 @@ export function ImpressorasPage() {
     try {
       if (editingPrinter) {
         const updated = await updatePrinter(editingPrinter.id, payload);
-        const mapped = buildPrinterApiRecord(updated, payload);
+        const mapped = buildPrinterApiRecord(updated, payload, editingPrinter);
         setPrinters((prev) =>
           prev.map((item) => (item.id === editingPrinter.id ? mapped : item))
         );
@@ -1603,6 +1687,7 @@ export function ImpressorasPage() {
       }
       setFormOpen(false);
       setEditingPrinter(null);
+      void loadData(false);
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.status === 400 || err.status === 409) {
@@ -1629,6 +1714,29 @@ export function ImpressorasPage() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  function handleVisitSaved() {
+    setVisitPrinterId(null);
+    if (isPreviewMode) {
+      setPrinters((prev) =>
+        prev.map((item) => {
+          const source = initialPrintersApi.find((candidate) => candidate.id === item.id);
+          return source
+            ? {
+                ...item,
+                last_check: source.last_check,
+                pending_visit: source.pending_visit,
+                effective_next_refill: source.effective_next_refill,
+                forecast_source: source.forecast_source,
+                is_forecast_reliable: source.is_forecast_reliable,
+              }
+            : item;
+        })
+      );
+      return;
+    }
+    void loadData(false);
   }
 
   async function handleConfirmDelete() {
@@ -1685,7 +1793,8 @@ export function ImpressorasPage() {
       departmentFilter ||
       statusFilter ||
       supplyFilter ||
-      attentionFilter
+      attentionFilter ||
+      pendingFilter
   );
 
   const clearAllFilters = useCallback(() => {
@@ -1696,6 +1805,7 @@ export function ImpressorasPage() {
     setStatusFilter("");
     setSupplyFilter("");
     setAttentionFilter(false);
+    setPendingFilter(false);
     navigateToPage("impressoras", { replace: true });
   }, [navigateToPage]);
 
@@ -1838,8 +1948,24 @@ export function ImpressorasPage() {
             </div>
           </div>
 
-          {(attentionFilter || hasActiveFilters) && (
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              aria-pressed={pendingFilter}
+              onClick={() => setPendingFilter((current) => !current)}
+              className={cn(
+                "t-press inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg border text-xs font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
+                pendingFilter
+                  ? "border-transparent bg-[var(--status-warn-bg)] text-[var(--status-warn)]"
+                  : "border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+              )}
+            >
+              <ClipboardCheck className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Com pendência</span>
+            </button>
+
+            {(attentionFilter || hasActiveFilters) && (
+              <>
               {attentionFilter && (
                 <button
                   type="button"
@@ -1861,8 +1987,9 @@ export function ImpressorasPage() {
                   <span>Limpar filtros</span>
                 </Button>
               )}
-            </div>
-          )}
+              </>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
@@ -1961,6 +2088,9 @@ export function ImpressorasPage() {
                             <div className="mt-1.5">
                               <PrinterConnectionCell printer={printer} />
                             </div>
+                            <div className="mt-1">
+                              <LastVisitLabel lastCheck={printer.last_check} />
+                            </div>
                           </div>
 
                           <Badge tone={getStatusTone(printer.status_id.name)} dot className="shrink-0">
@@ -1983,10 +2113,10 @@ export function ImpressorasPage() {
                           </div>
                           <div className="min-w-0">
                             <div className="text-[11px] text-[var(--text-muted)]">Próxima recarga</div>
-                            <MaintenanceForecastCell
-                              date={info?.next_refill}
-                              percentage={info?.refill_percentage}
-                              variant="refill"
+                            <RefillForecastCell
+                              printer={printer}
+                              fallbackDate={info?.next_refill}
+                              fallbackPercentage={info?.refill_percentage}
                             />
                           </div>
                           <div className="min-w-0">
@@ -2001,6 +2131,16 @@ export function ImpressorasPage() {
 
                         {canManage && (
                           <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-[var(--border-subtle)]">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`Registrar visita para ${printer.name}`}
+                              onClick={() => setVisitPrinterId(printer.id)}
+                            >
+                              <ClipboardCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Registrar visita</span>
+                            </Button>
                             <Button
                               type="button"
                               variant="ghost"
@@ -2052,7 +2192,7 @@ export function ImpressorasPage() {
                           Próxima limpeza
                         </th>
                         {canManage && (
-                          <th className="text-right py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap w-28">
+                          <th className="text-right py-2.5 px-3 first:pl-5 last:pr-5 font-medium whitespace-nowrap w-36">
                             Ações
                           </th>
                         )}
@@ -2076,6 +2216,7 @@ export function ImpressorasPage() {
                                   {printer.brand} · {printer.model}
                                 </span>
                                 <PrinterConnectionCell printer={printer} />
+                                <LastVisitLabel lastCheck={printer.last_check} />
                               </div>
                             </td>
                             <td className="py-2.5 px-3 first:pl-5 last:pr-5 text-[var(--text-secondary)]">
@@ -2090,10 +2231,10 @@ export function ImpressorasPage() {
                               </Badge>
                             </td>
                             <td className="py-2.5 px-3 first:pl-5 last:pr-5">
-                              <MaintenanceForecastCell
-                                date={info?.next_refill}
-                                percentage={info?.refill_percentage}
-                                variant="refill"
+                              <RefillForecastCell
+                                printer={printer}
+                                fallbackDate={info?.next_refill}
+                                fallbackPercentage={info?.refill_percentage}
                               />
                             </td>
                             <td className="py-2.5 px-3 first:pl-5 last:pr-5">
@@ -2106,6 +2247,16 @@ export function ImpressorasPage() {
                             {canManage && (
                               <td className="py-2.5 px-3 first:pl-5 last:pr-5">
                                 <div className="flex items-center justify-end gap-1">
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    aria-label={`Registrar visita para ${printer.name}`}
+                                    title="Registrar visita"
+                                    onClick={() => setVisitPrinterId(printer.id)}
+                                  >
+                                    <ClipboardCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                                  </Button>
                                   <Button
                                     type="button"
                                     variant="ghost"
@@ -2154,6 +2305,15 @@ export function ImpressorasPage() {
           error={formError}
           onClose={closeFormModal}
           onSubmit={(payload) => void handleFormSubmit(payload)}
+        />
+      )}
+
+      {canManage && visitPrinterId !== null && (
+        <VisitFormModal
+          printers={printers}
+          defaultPrinterId={visitPrinterId}
+          onClose={() => setVisitPrinterId(null)}
+          onSaved={handleVisitSaved}
         />
       )}
 
