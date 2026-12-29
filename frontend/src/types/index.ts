@@ -98,11 +98,33 @@ export interface DashboardRecentAlert {
   description: string | null;
 }
 
+export interface DashboardPendingVisit {
+  id: number;
+  printer_id: number;
+  printer_name: string;
+  department_name: string;
+  visit_date: string;
+  supply_level: SupplyLevel;
+  planned_action: PlannedAction;
+  next_action_date: string;
+}
+
+export interface DashboardRefillWarning {
+  printer_id: number;
+  printer_name: string;
+  department_name: string;
+  estimated_date: string;
+  forecast_source: Exclude<ForecastSource, "visit">;
+}
+
 export interface DashboardSummary {
   total_printers: number;
   printers_by_status: DashboardStatusCount[];
   recent_refills: DashboardRecentRefill[];
   recent_alerts: DashboardRecentAlert[];
+  upcoming_visits: DashboardPendingVisit[];
+  overdue_visits_count: number;
+  upcoming_refill_warnings: DashboardRefillWarning[];
 }
 
 export interface Department {
@@ -159,6 +181,19 @@ export interface PrinterRef {
   name: string;
 }
 
+export type SupplyLevel = "ok" | "low" | "critical_running" | "empty";
+export type PlannedAction = "none" | "recheck" | "refill" | "maintenance";
+export type VisitResolvedReason = "manual" | "new_visit" | "refill" | "maintenance";
+export type ForecastSource = "visit" | "system" | "manual";
+
+export interface PrinterPendingVisitSummary {
+  id: number;
+  visit_date: string;
+  supply_level: SupplyLevel;
+  planned_action: PlannedAction;
+  next_action_date: string;
+}
+
 export interface PrinterApi {
   id: number;
   supply_id: PrinterRef;
@@ -175,6 +210,10 @@ export interface PrinterApi {
   last_refill: string | null;
   last_maintenance: string | null;
   last_check: string | null;
+  pending_visit?: PrinterPendingVisitSummary | null;
+  effective_next_refill?: string | null;
+  forecast_source?: ForecastSource | null;
+  is_forecast_reliable?: boolean;
 }
 
 export interface PrinterListResponse {
@@ -217,6 +256,7 @@ export interface PrinterCreatePayload {
   supply_id: number;
   status_id: number;
   description: string | null;
+  forecast?: string | null;
 }
 
 export type PrinterUpdatePayload = Partial<PrinterCreatePayload>;
@@ -347,4 +387,49 @@ export interface AlertHistoryListResponse {
   total: number;
   count: number;
   historys: AlertHistory[];
+}
+
+export interface PrinterVisit {
+  id: number;
+  printer_id: number;
+  user_id: number | null;
+  visit_date: string;
+  supply_level: SupplyLevel;
+  planned_action: PlannedAction;
+  next_action_date: string | null;
+  notes: string | null;
+  resolved_at: string | null;
+  resolved_reason: VisitResolvedReason | null;
+  alerted_at: string | null;
+  created_at: string;
+}
+
+export interface PrinterVisitListResponse {
+  total: number;
+  visits: PrinterVisit[];
+}
+
+export interface PrinterVisitCreatePayload {
+  printer_id: number;
+  visit_date: string;
+  supply_level: SupplyLevel;
+  planned_action: PlannedAction;
+  next_action_date: string | null;
+  notes: string | null;
+  estimated_refill_date?: string;
+}
+
+export type PrinterVisitUpdatePayload = Partial<
+  Omit<PrinterVisitCreatePayload, "printer_id" | "estimated_refill_date">
+>;
+
+export interface PrinterVisitFilters {
+  limit?: number;
+  offset?: number;
+  printer_id?: number;
+  only_open?: boolean;
+  due_until?: string;
+  time_start?: string;
+  time_end?: string;
+  order_by?: HistoryOrderBy;
 }

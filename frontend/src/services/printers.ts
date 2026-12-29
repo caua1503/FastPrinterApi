@@ -67,10 +67,12 @@ function normalizeOptionalText(value: string | null | undefined): string | null 
 }
 
 function normalizeCreatePayload(payload: PrinterCreatePayload): PrinterCreatePayload {
+  const { forecast, ...rest } = payload;
   return {
-    ...payload,
+    ...rest,
     ip: payload.connection_type === "local" ? null : normalizeOptionalText(payload.ip),
     host_name: normalizeOptionalText(payload.host_name),
+    ...(forecast ? { forecast } : {}),
   };
 }
 
@@ -83,6 +85,9 @@ function normalizeUpdatePayload(payload: PrinterUpdatePayload): PrinterUpdatePay
   }
   if ("host_name" in payload) {
     normalized.host_name = normalizeOptionalText(payload.host_name);
+  }
+  if ("forecast" in payload) {
+    normalized.forecast = payload.forecast || null;
   }
   return normalized;
 }
