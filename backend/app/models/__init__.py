@@ -7,6 +7,7 @@ from .history_model import (
     MaintenanceHistory,
     MaintenanceInfoHistory,
     PrinterTrashHistory,
+    PrinterVisit,
     RefillHistory,
     StatusHistory,
 )
@@ -40,6 +41,7 @@ __all__ = [
     "RefreshToken",
     # History models
     "PrinterTrashHistory",
+    "PrinterVisit",
     "StatusHistory",
     "MaintenanceHistory",
     "MaintenanceInfoHistory",
