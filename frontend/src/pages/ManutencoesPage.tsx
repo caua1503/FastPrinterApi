@@ -67,7 +67,6 @@ const PERIOD_PRESETS: ReadonlyArray<{ key: PeriodPresetKey; label: string; days:
 const MAINTENANCE_TYPE_SUGGESTIONS = [
   "Preventiva",
   "Corretiva",
-  "Limpeza",
   "Troca de peça",
 ] as const;
 
@@ -114,13 +113,37 @@ interface VisitsPanelProps {
   printers: PrinterApi[];
   printerById: Map<number, PrinterApi>;
   canManage: boolean;
+  printerFilterId?: number | null;
+  onPrinterFilterChange?: (printerId: number | null) => void;
 }
 
-function VisitsPanel({ printers, printerById, canManage }: VisitsPanelProps) {
+function VisitsPanel({
+  printers,
+  printerById,
+  canManage,
+  printerFilterId = null,
+  onPrinterFilterChange,
+}: VisitsPanelProps) {
   const [visits, setVisits] = useState<PrinterVisit[]>([]);
   const [total, setTotal] = useState(0);
   const [onlyOpen, setOnlyOpen] = useState(false);
-  const [printerFilter, setPrinterFilter] = useState("all");
+  const [internalPrinterFilter, setInternalPrinterFilter] = useState("all");
+  const printerFilter =
+    onPrinterFilterChange !== undefined
+      ? printerFilterId !== null
+        ? String(printerFilterId)
+        : "all"
+      : internalPrinterFilter;
+  const setPrinterFilter = useCallback(
+    (nextValue: string) => {
+      if (onPrinterFilterChange) {
+        onPrinterFilterChange(nextValue === "all" ? null : Number(nextValue));
+      } else {
+        setInternalPrinterFilter(nextValue);
+      }
+    },
+    [onPrinterFilterChange]
+  );
   const [searchTerm, setSearchTerm] = useState("");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -381,7 +404,7 @@ function VisitsPanel({ printers, printerById, canManage }: VisitsPanelProps) {
     <div
       id="panel-visits"
       role="tabpanel"
-      aria-label="Visitas"
+      aria-label="Visitas técnicas"
       className="space-y-3"
     >
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -445,7 +468,7 @@ function VisitsPanel({ printers, printerById, canManage }: VisitsPanelProps) {
           {canManage && (
             <Button type="button" variant="primary" onClick={openCreate}>
               <Plus className="w-4 h-4" aria-hidden="true" />
-              <span>Nova visita</span>
+              <span>Nova visita técnica</span>
             </Button>
           )}
         </div>
@@ -738,11 +761,25 @@ function ManutencoesSkeleton() {
   );
 }
 
-export function ManutencoesPage() {
+export interface ManutencoesPageProps {
+  embedded?: boolean;
+  forcedTab?: TabKey;
+  printerFilterId?: number | null;
+  onPrinterFilterChange?: (printerId: number | null) => void;
+}
+
+export function ManutencoesPage({
+  embedded = false,
+  forcedTab,
+  printerFilterId = null,
+  onPrinterFilterChange,
+}: ManutencoesPageProps = {}) {
   const { hasRole } = useAuth();
   const canManage = hasRole("member");
 
-  const [activeTab, setActiveTab] = useState<TabKey>("maintenance");
+  const [internalActiveTab, setInternalActiveTab] = useState<TabKey>("maintenance");
+  const activeTab = forcedTab ?? internalActiveTab;
+  const setActiveTab = setInternalActiveTab;
   const [printers, setPrinters] = useState<PrinterApi[]>(() =>
     isPreviewMode ? initialPrintersApi : []
   );
@@ -761,7 +798,23 @@ export function ManutencoesPage() {
 
   const [timeStart, setTimeStart] = useState(() => daysAgoIso(30));
   const [timeEnd, setTimeEnd] = useState(() => daysAgoIso(0));
-  const [printerFilter, setPrinterFilter] = useState("all");
+  const [internalPrinterFilter, setInternalPrinterFilter] = useState("all");
+  const printerFilter =
+    onPrinterFilterChange !== undefined
+      ? printerFilterId !== null
+        ? String(printerFilterId)
+        : "all"
+      : internalPrinterFilter;
+  const setPrinterFilter = useCallback(
+    (nextValue: string) => {
+      if (onPrinterFilterChange) {
+        onPrinterFilterChange(nextValue === "all" ? null : Number(nextValue));
+      } else {
+        setInternalPrinterFilter(nextValue);
+      }
+    },
+    [onPrinterFilterChange]
+  );
   const [searchTerm, setSearchTerm] = useState("");
 
   const [loading, setLoading] = useState(!isPreviewMode);
@@ -1413,19 +1466,27 @@ export function ManutencoesPage() {
 
       {(isPreviewMode || hasLoaded) && (
         <>
-          <UnderlineTabs
-            ariaLabel="Seções de manutenção e limpeza"
-            value={activeTab}
-            onChange={setActiveTab}
-            items={[
-              { value: "maintenance", label: "Manutenções", count: maintenanceCount },
-              { value: "trash", label: "Limpeza de Lixeira", count: trashCount },
-              { value: "visits", label: "Visitas" },
-            ]}
-          />
+          {!embedded && (
+            <UnderlineTabs
+              ariaLabel="Seções de manutenção e limpeza de lixeira"
+              value={activeTab}
+              onChange={setActiveTab}
+              items={[
+                { value: "maintenance", label: "Manutenções", count: maintenanceCount },
+                { value: "trash", label: "Limpeza de lixeira", count: trashCount },
+                { value: "visits", label: "Visitas técnicas" },
+              ]}
+            />
+          )}
 
           {activeTab === "visits" ? (
-            <VisitsPanel printers={printers} printerById={printerById} canManage={canManage} />
+            <VisitsPanel
+              printers={printers}
+              printerById={printerById}
+              canManage={canManage}
+              printerFilterId={printerFilterId}
+              onPrinterFilterChange={onPrinterFilterChange}
+            />
           ) : (
             <>
           <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-3">
@@ -1542,7 +1603,7 @@ export function ManutencoesPage() {
                 >
                   <Plus className="w-4 h-4" aria-hidden="true" />
                   <span>
-                    {activeTab === "maintenance" ? "Nova manutenção" : "Nova limpeza"}
+                    {activeTab === "maintenance" ? "Nova manutenção" : "Nova limpeza de lixeira"}
                   </span>
                 </Button>
               )}
@@ -1682,7 +1743,7 @@ export function ManutencoesPage() {
                                   Impressora
                                 </th>
                                 <th className="text-left py-2.5 px-3 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
-                                  Tipo / Descrição
+                                  Tipo / Observações
                                 </th>
                                 <th
                                   className={cn(
@@ -1895,7 +1956,7 @@ export function ManutencoesPage() {
                                   Impressora
                                 </th>
                                 <th className="text-left py-2.5 px-3 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
-                                  Tipo / Descrição
+                                  Tipo / Observações
                                 </th>
                                 <th
                                   className={cn(
@@ -2136,7 +2197,7 @@ export function ManutencoesPage() {
                 htmlFor="maintenance-description"
                 className="block text-xs font-medium text-[var(--text-secondary)]"
               >
-                Descrição
+                Observações
               </label>
               <textarea
                 id="maintenance-description"
@@ -2207,7 +2268,7 @@ export function ManutencoesPage() {
         <Modal
           onClose={closeTrashModal}
           closeDisabled={trashSubmitting}
-          title={editingTrash ? "Editar limpeza de lixeira" : "Nova limpeza"}
+          title={editingTrash ? "Editar limpeza de lixeira" : "Nova limpeza de lixeira"}
           description="Informe a data e a impressora em que o reservatório de resíduos foi limpo."
           footer={
             <>
@@ -2307,14 +2368,14 @@ export function ManutencoesPage() {
                 htmlFor="trash-description"
                 className="block text-xs font-medium text-[var(--text-secondary)]"
               >
-                Descrição
+                Observações
               </label>
               <textarea
                 id="trash-description"
                 disabled={trashSubmitting}
                 value={trashDescription}
                 onChange={(event) => setTrashDescription(event.target.value)}
-                placeholder="Opcional: observações sobre a limpeza"
+                placeholder="Opcional: observações sobre a limpeza de lixeira"
                 className={TEXTAREA_CLASSES}
               />
             </div>

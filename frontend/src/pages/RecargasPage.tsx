@@ -199,7 +199,7 @@ function RefillFormModal({
     <Modal
       onClose={onClose}
       closeDisabled={submitting}
-      title={isEditing ? "Editar recarga" : "Nova recarga"}
+      title={isEditing ? "Editar recarga / troca" : "Nova recarga / troca"}
       description={
         isEditing
           ? "Atualize os dados do registro selecionado."
@@ -223,7 +223,7 @@ function RefillFormModal({
             className="w-full sm:w-auto"
             disabled={submitting}
           >
-            {submitting ? "Salvando..." : isEditing ? "Salvar alterações" : "Registrar recarga"}
+            {submitting ? "Salvando..." : isEditing ? "Salvar alterações" : "Registrar recarga / troca"}
           </Button>
         </>
       }
@@ -356,13 +356,13 @@ function RefillFormModal({
             htmlFor="refill-description"
             className="block text-xs font-medium text-[var(--text-secondary)]"
           >
-            Observação
+            Observações
           </label>
           <textarea
             id="refill-description"
             rows={3}
             disabled={submitting}
-            placeholder="Observação opcional sobre a recarga"
+            placeholder="Opcional: observações sobre a recarga / troca"
             value={description}
             onChange={(event) => setDescription(event.target.value)}
             className="w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-base sm:text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors outline-none resize-y focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
@@ -440,7 +440,15 @@ function DeleteRefillModal({
   );
 }
 
-export function RecargasPage() {
+export interface RecargasPageProps {
+  printerFilterId?: number | null;
+  onPrinterFilterChange?: (printerId: number | null) => void;
+}
+
+export function RecargasPage({
+  printerFilterId = null,
+  onPrinterFilterChange,
+}: RecargasPageProps = {}) {
   const { hasRole } = useAuth();
   const canManage = hasRole("member");
 
@@ -467,7 +475,23 @@ export function RecargasPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const [searchTerm, setSearchTerm] = useState("");
-  const [printerFilter, setPrinterFilter] = useState("all");
+  const [internalPrinterFilter, setInternalPrinterFilter] = useState("all");
+  const printerFilter =
+    onPrinterFilterChange !== undefined
+      ? printerFilterId !== null
+        ? String(printerFilterId)
+        : "all"
+      : internalPrinterFilter;
+  const setPrinterFilter = useCallback(
+    (nextValue: string) => {
+      if (onPrinterFilterChange) {
+        onPrinterFilterChange(nextValue === "all" ? null : Number(nextValue));
+      } else {
+        setInternalPrinterFilter(nextValue);
+      }
+    },
+    [onPrinterFilterChange]
+  );
   const [supplyFilter, setSupplyFilter] = useState("all");
   const [timeStart, setTimeStart] = useState(() => daysAgoIso(30));
   const [timeEnd, setTimeEnd] = useState(() => todayIso());
@@ -528,7 +552,7 @@ export function RecargasPage() {
       }
 
       if (printerRes.status === "rejected" || supplyRes.status === "rejected") {
-        setNotice("Não foi possível carregar todas as referências de impressoras e insumos.");
+        setNotice("Não foi possível carregar todas as referências de impressoras e suprimentos.");
       }
     } catch (err) {
       if (isAbortError(err, controller.signal)) return;
@@ -758,7 +782,7 @@ export function RecargasPage() {
     const outOfSupply = selectedSupplyId !== null && payload.supply_id !== selectedSupplyId;
     if (outOfPeriod || outOfPrinter || outOfSupply) {
       setNotice(
-        "Recarga salva fora dos filtros ativos; ajuste o período, a impressora ou o insumo para visualizá-la."
+        "Recarga salva fora dos filtros ativos; ajuste o período, a impressora ou o suprimento para visualizá-la."
       );
     }
   }
@@ -870,7 +894,7 @@ export function RecargasPage() {
             <Input
               value={searchTerm}
               onChange={(event) => setSearchTerm(event.target.value)}
-              placeholder="Buscar por impressora ou insumo..."
+              placeholder="Buscar por impressora ou suprimento..."
               aria-label="Buscar recarga"
               className="pl-9"
             />
@@ -893,11 +917,11 @@ export function RecargasPage() {
 
           <div className="w-full sm:w-44">
             <NativeSelect
-              aria-label="Filtrar por insumo"
+              aria-label="Filtrar por suprimento"
               value={supplyFilter}
               onChange={(event) => setSupplyFilter(event.target.value)}
             >
-              <option value="all">Todos os insumos</option>
+              <option value="all">Todos os suprimentos</option>
               {supplies.map((supply) => {
                 const typeName = supplyTypeById.get(supply.supply_type_id);
                 return (
@@ -976,7 +1000,7 @@ export function RecargasPage() {
           {canManage && (
             <Button type="button" variant="primary" onClick={openCreateModal}>
               <Plus className="w-4 h-4" aria-hidden="true" />
-              <span>Nova recarga</span>
+              <span>Nova recarga / troca</span>
             </Button>
           )}
         </div>
@@ -1165,7 +1189,7 @@ export function RecargasPage() {
                                 Impressora
                               </th>
                               <th className="text-left py-2.5 px-3 font-medium whitespace-nowrap">
-                                Insumo
+                                Suprimento
                               </th>
                               <th className="text-left py-2.5 px-3 font-medium whitespace-nowrap">
                                 Tipo de evento
@@ -1179,7 +1203,7 @@ export function RecargasPage() {
                                   canManage ? "px-3" : "pl-3 pr-5"
                                 )}
                               >
-                                Observação
+                                Observações
                               </th>
                               {canManage && (
                                 <th className="text-right py-2.5 pl-3 pr-5 font-medium whitespace-nowrap w-24">

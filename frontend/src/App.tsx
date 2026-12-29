@@ -7,7 +7,13 @@ import {
   initialAlertas,
 } from "./data/mockData";
 import { ThemeProvider } from "./context/ThemeContext";
-import { RouterProvider, LOGIN_PATH, getRouteByPath, useRouter } from "./context/RouterContext";
+import {
+  RouterProvider,
+  LOGIN_PATH,
+  LEGACY_REDIRECTS,
+  getRouteByPath,
+  useRouter,
+} from "./context/RouterContext";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { AlertsCountProvider } from "./context/AlertsCountContext";
 import { Sidebar } from "./components/layout/Sidebar";
@@ -20,15 +26,14 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { ImpressorasPage } from "./pages/ImpressorasPage";
 import { DepartamentosPage } from "./pages/DepartamentosPage";
 import { SuprimentosPage } from "./pages/SuprimentosPage";
-import { ManutencoesPage } from "./pages/ManutencoesPage";
-import { RecargasPage } from "./pages/RecargasPage";
+import { ServicosPage } from "./pages/ServicosPage";
 import { AlertasPage } from "./pages/AlertasPage";
 import { RelatoriosPage } from "./pages/RelatoriosPage";
 import { ConfiguracoesPage } from "./pages/ConfiguracoesPage";
 import "./index.css";
 
 function AppShell() {
-  const { pathname, navigate, navigateToPage } = useRouter();
+  const { pathname, search, navigate, navigateToPage } = useRouter();
   const { user, isAuthenticated, isLoading, isPreview, hasRole } = useAuth();
   const [printers] = useState(initialPrinters);
   const [recargas] = useState(initialRecargas);
@@ -54,6 +59,7 @@ function AppShell() {
   }, []);
 
   const isLoginRoute = pathname === LOGIN_PATH;
+  const legacyTarget = LEGACY_REDIRECTS[pathname];
   const matchedRoute = getRouteByPath(pathname);
 
   useEffect(() => {
@@ -71,10 +77,32 @@ function AppShell() {
       return;
     }
 
+    if (!isLoginRoute && legacyTarget) {
+      const [targetPath, targetQuery = ""] = legacyTarget.split("?");
+      const merged = new URLSearchParams(targetQuery);
+      const current = new URLSearchParams(search);
+      current.forEach((value, key) => {
+        if (!merged.has(key)) merged.set(key, value);
+      });
+      const qs = merged.toString();
+      navigate(qs ? `${targetPath}?${qs}` : targetPath!, { replace: true });
+      return;
+    }
+
     if (!isLoginRoute && !matchedRoute) {
       navigate("/", { replace: true });
     }
-  }, [isLoading, isAuthenticated, isLoginRoute, isPreview, matchedRoute, user?.first_access, navigate]);
+  }, [
+    isLoading,
+    isAuthenticated,
+    isLoginRoute,
+    isPreview,
+    legacyTarget,
+    matchedRoute,
+    search,
+    user?.first_access,
+    navigate,
+  ]);
 
   if (isLoading) {
     return (
@@ -161,9 +189,7 @@ function AppShell() {
 
                 {activePage === "suprimentos" && <SuprimentosPage />}
 
-                {activePage === "manutencoes" && <ManutencoesPage />}
-
-                {activePage === "recargas" && <RecargasPage />}
+                {activePage === "servicos" && <ServicosPage />}
 
                 {activePage === "alertas" && <AlertasPage />}
 

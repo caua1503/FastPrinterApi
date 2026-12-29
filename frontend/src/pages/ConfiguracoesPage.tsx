@@ -256,7 +256,7 @@ export function ConfiguracoesPage() {
                       htmlFor="config-refill-pct"
                       className="text-xs font-medium text-[var(--text-secondary)]"
                     >
-                      Alerta de insumo baixo (%)
+                      Alerta de suprimento baixo (%)
                     </label>
                     <Input
                       id="config-refill-pct"
