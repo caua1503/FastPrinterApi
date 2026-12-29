@@ -12,7 +12,7 @@ from sqlalchemy.orm import selectinload
 
 from app.helpers.redis_helper import redis_delete_value, redis_get_value_pydantic, redis_set_value_pydantic
 from app.models.department_model import Department
-from app.models.history_model import PrinterVisit
+from app.models.history_model import PrinterVisit, StatusHistory
 from app.models.printer_model import Printer, Status
 from app.models.supply_model import Supply
 from app.schemas.filter_schema import FilterPrinterDefault, OrderBy, OrderByFieldPrinter
@@ -480,8 +480,20 @@ async def update_printer(
         printer.last_maintenance if printer.last_maintenance else existing_printer.last_maintenance
     )
     existing_printer.last_check = printer.last_check if printer.last_check else existing_printer.last_check
-    existing_printer.status_id = printer.status_id if printer.status_id else existing_printer.status_id
+    previous_status_id = existing_printer.status_id
+    effective_status_id = printer.status_id if printer.status_id else existing_printer.status_id
+    existing_printer.status_id = effective_status_id
     existing_printer.supply_id = printer.supply_id if printer.supply_id else existing_printer.supply_id
+
+    if effective_status_id != previous_status_id:
+        session.add(
+            StatusHistory(
+                printer_id=existing_printer.id,
+                status_id=effective_status_id,
+                date=date.today(),
+                description=None,
+            )
+        )
 
     try:
         await session.commit()

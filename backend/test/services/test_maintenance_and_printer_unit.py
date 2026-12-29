@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 
 from app.core.scheduler import job_update_all_printers_maintenance
-from app.models.history_model import AlertHistory, MaintenanceInfoHistory
+from app.models.history_model import AlertHistory, MaintenanceInfoHistory, StatusHistory
 from app.models.maintenance_model import PrinterMaintenanceInfo
 from app.schemas.filter_schema import FilterBase
 from app.schemas.maintenance_schema import MaintenanceBatchUpdateSchema, PrinterMaintenanceForecastSchema
@@ -22,6 +22,7 @@ from app.services.maintenance_service import (
     get_all_printers_maintenance_info,
     get_printer_maintenance_info,
     get_printer_maintenance_info_service,
+    refresh_printer_maintenance_info,
 )
 from app.services.printer_service import (
     _validate_printer_fks,  # noqa: PLC2701
@@ -36,6 +37,7 @@ EXPECTED_REFILL_RECORDS = 12
 EXPECTED_15_DAYS = 15
 EXPECTED_CREATE_NON_NETWORK_SCALAR_COUNT = 5
 EXPECTED_UPDATE_CONFLICT_SCALAR_COUNT = 2
+EXPECTED_NEW_STATUS_ID = 2
 
 
 def _make_scalars_result(items: list) -> MagicMock:
@@ -502,3 +504,64 @@ async def test_update_printer_forecast_via_fields_set(initial_forecast, payload_
         assert existing_printer.forecast == expected_forecast
         assert result.forecast == expected_forecast
     session.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_update_printer_adds_status_history_only_when_status_changes():
+    existing_printer = _make_existing_printer(status_id=1)
+    session = AsyncMock()
+    session.add = MagicMock()
+    session.scalar = AsyncMock(side_effect=[existing_printer, 2])
+
+    await update_printer(
+        session, 1, FullPrinterUpdateSchema(status_id=EXPECTED_NEW_STATUS_ID), redis_client=AsyncMock()
+    )
+
+    added_status = [c.args[0] for c in session.add.call_args_list if isinstance(c.args[0], StatusHistory)]
+    assert len(added_status) == 1
+    assert added_status[0].printer_id == 1
+    assert added_status[0].status_id == EXPECTED_NEW_STATUS_ID
+    assert added_status[0].date == date.today()
+
+    session_same = AsyncMock()
+    session_same.add = MagicMock()
+    session_same.scalar = AsyncMock(side_effect=[existing_printer, EXPECTED_NEW_STATUS_ID])
+
+    await update_printer(
+        session_same, 1, FullPrinterUpdateSchema(status_id=EXPECTED_NEW_STATUS_ID), redis_client=AsyncMock()
+    )
+    session_same.add.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_refresh_printer_maintenance_info_recovers_from_integrity_error():
+    today = date.today()
+    nested = AsyncMock()
+    nested.__aenter__ = AsyncMock(return_value=None)
+    nested.__aexit__ = AsyncMock(return_value=False)
+
+    existing_info = SimpleNamespace(
+        last_update=today - timedelta(days=5),
+        next_refill=None,
+        refill_percentage=0.0,
+        next_cleaning=None,
+        cleaning_percentage=0.0,
+    )
+    session = AsyncMock()
+    session.add = MagicMock()
+    session.begin_nested = MagicMock(return_value=nested)
+    session.flush = AsyncMock(side_effect=IntegrityError("stmt", "params", Exception("unique")))
+    session.scalars = AsyncMock(
+        side_effect=[
+            _make_scalars_result([]),
+            _make_scalars_result([]),
+        ]
+    )
+    session.scalar = AsyncMock(side_effect=[None, existing_info])
+
+    await refresh_printer_maintenance_info(1, session)
+
+    assert existing_info.last_update == today
+    assert existing_info.refill_percentage == EXPECTED_ZERO_PCT
+    assert existing_info.cleaning_percentage == EXPECTED_ZERO_PCT
+    session.commit.assert_not_awaited()
