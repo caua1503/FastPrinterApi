@@ -118,6 +118,7 @@ function DepartmentFormModal({
             form={formId}
             variant="primary"
             disabled={submitting}
+            aria-busy={submitting}
             className="w-full sm:w-auto"
           >
             {submitting ? "Salvando..." : isEditing ? "Salvar alterações" : "Criar departamento"}
@@ -215,6 +216,7 @@ function DeleteDepartmentModal({
             type="button"
             variant="destructive"
             disabled={deleting}
+            aria-busy={deleting}
             onClick={onConfirm}
             className="w-full sm:w-auto"
           >
@@ -537,16 +539,16 @@ export function DepartamentosPage() {
           role="alert"
           className="t-text-swap flex items-center justify-between gap-3 rounded-[10px] border border-[var(--status-danger)]/30 bg-[var(--status-danger-bg)] px-3.5 py-2.5 text-[13px] text-[var(--status-danger)]"
         >
-          <span>
+          <span className="min-w-0 break-words">
             <strong>409 Conflito:</strong> {conflictError}
           </span>
           <button
             type="button"
             onClick={() => setConflictError(null)}
             aria-label="Fechar aviso"
-            className="t-press inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-inherit hover:bg-[var(--bg-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+            className="t-press inline-flex size-9 sm:size-8 shrink-0 items-center justify-center rounded-lg text-inherit hover:bg-[var(--bg-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
           >
-            ✕
+            <span aria-hidden="true">✕</span>
           </button>
         </div>
       )}
@@ -707,6 +709,7 @@ export function DepartamentosPage() {
                                     type="button"
                                     variant="ghost"
                                     size="icon-sm"
+                                    className="size-9 sm:size-8"
                                     aria-label={`Editar departamento ${dept.name}`}
                                     title="Editar"
                                     onClick={() => openEditModal(dept)}
@@ -719,7 +722,7 @@ export function DepartamentosPage() {
                                     size="icon-sm"
                                     aria-label={`Excluir departamento ${dept.name}`}
                                     title="Excluir"
-                                    className="hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+                                    className="size-9 sm:size-8 hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
                                     onClick={() => openDeleteModal(dept)}
                                   >
                                     <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -737,7 +740,7 @@ export function DepartamentosPage() {
                                   })
                                 }
                                 aria-label={`Ver impressoras do departamento ${dept.name}`}
-                                className="t-press inline-flex items-center whitespace-nowrap text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] px-1.5 py-1 -ml-1.5 rounded-md tabular-nums cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                                className="t-press inline-flex items-center whitespace-nowrap text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] px-1.5 py-1.5 -ml-1.5 rounded-md tabular-nums cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
                               >
                                 {printersLoaded ? `${printerCount} impressora(s) →` : "—"}
                               </button>

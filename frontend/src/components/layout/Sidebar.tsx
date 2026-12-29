@@ -126,7 +126,7 @@ export function Sidebar({
         )}
       >
         <span className="relative inline-flex shrink-0">
-          <Icon className="w-4 h-4 shrink-0" />
+          <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
           {showAlertBadge && compactRail && (
             <span
               aria-hidden="true"
@@ -182,7 +182,7 @@ export function Sidebar({
       <aside className="hidden md:flex md:w-[68px] lg:w-[224px] bg-[var(--bg-surface)] border-r border-[var(--border)] flex-col shrink-0 select-none">
         <div className="h-14 flex items-center gap-2.5 md:justify-center md:px-0 lg:justify-start lg:px-4 border-b border-[var(--border)] shrink-0">
           <span className="w-7 h-7 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] flex items-center justify-center shrink-0">
-            <Printer className="w-4 h-4" />
+            <Printer className="w-4 h-4" aria-hidden="true" />
           </span>
           <span className="text-sm font-semibold tracking-tight text-[var(--text-primary)] truncate md:hidden lg:inline">
             FastPrinter
@@ -201,7 +201,7 @@ export function Sidebar({
             title="Sair"
             className="t-press flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] w-full text-left md:justify-center md:px-0 lg:justify-start lg:px-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
           >
-            <LogOut className="w-4 h-4 shrink-0" />
+            <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span className="truncate md:hidden lg:inline">Sair</span>
           </button>
         </div>
@@ -225,7 +225,7 @@ export function Sidebar({
             <div className="h-14 flex items-center justify-between gap-2 px-4 border-b border-[var(--border)] shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <span className="w-7 h-7 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] flex items-center justify-center shrink-0">
-                  <Printer className="w-4 h-4" />
+                  <Printer className="w-4 h-4" aria-hidden="true" />
                 </span>
                 <span className="text-sm font-semibold tracking-tight text-[var(--text-primary)] truncate">
                   FastPrinter
@@ -236,7 +236,7 @@ export function Sidebar({
                 type="button"
                 onClick={onCloseMobile}
                 aria-label="Fechar menu"
-                className="t-press inline-flex items-center justify-center size-8 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                className="t-press inline-flex items-center justify-center size-9 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -256,7 +256,7 @@ export function Sidebar({
                 aria-label="Sair"
                 className="t-press flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] w-full text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
               >
-                <LogOut className="w-4 h-4 shrink-0" />
+                <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span className="truncate">Sair</span>
               </button>
             </div>

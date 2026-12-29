@@ -783,6 +783,7 @@ export function SuprimentosPage() {
                                       type="button"
                                       variant="ghost"
                                       size="icon-sm"
+                                      className="size-9 sm:size-8"
                                       aria-label={`Editar ${supply.name}`}
                                       title="Editar"
                                       onClick={() => openEditSupplyModal(supply)}
@@ -795,7 +796,7 @@ export function SuprimentosPage() {
                                       size="icon-sm"
                                       aria-label={`Excluir ${supply.name}`}
                                       title="Excluir"
-                                      className="hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+                                      className="size-9 sm:size-8 hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
                                       onClick={() => openDeleteSupplyModal(supply)}
                                     >
                                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -973,6 +974,7 @@ export function SuprimentosPage() {
                                     type="button"
                                     variant="ghost"
                                     size="icon-sm"
+                                    className="size-9 sm:size-8"
                                     aria-label={`Editar ${supplyType.name}`}
                                     title="Editar"
                                     onClick={() => openEditTypeModal(supplyType)}
@@ -985,7 +987,7 @@ export function SuprimentosPage() {
                                     size="icon-sm"
                                     aria-label={`Excluir ${supplyType.name}`}
                                     title="Excluir"
-                                    className="hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+                                    className="size-9 sm:size-8 hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
                                     onClick={() => openDeleteTypeModal(supplyType)}
                                   >
                                     <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1101,6 +1103,7 @@ export function SuprimentosPage() {
                 form="supply-form"
                 variant="primary"
                 disabled={supplySubmitting || supplyTypes.length === 0}
+                aria-busy={supplySubmitting}
                 className="w-full sm:w-auto"
               >
                 {supplySubmitting ? "Salvando..." : "Salvar"}
@@ -1234,6 +1237,7 @@ export function SuprimentosPage() {
                 type="button"
                 variant="destructive"
                 disabled={deleteSupplySubmitting}
+                aria-busy={deleteSupplySubmitting}
                 onClick={() => void handleConfirmDeleteSupply()}
                 className="w-full sm:w-auto"
               >
@@ -1280,6 +1284,7 @@ export function SuprimentosPage() {
                 form="supply-type-form"
                 variant="primary"
                 disabled={typeSubmitting}
+                aria-busy={typeSubmitting}
                 className="w-full sm:w-auto"
               >
                 {typeSubmitting ? "Salvando..." : "Salvar"}
@@ -1340,6 +1345,7 @@ export function SuprimentosPage() {
                 type="button"
                 variant="destructive"
                 disabled={deleteTypeSubmitting}
+                aria-busy={deleteTypeSubmitting}
                 onClick={() => void handleConfirmDeleteType()}
                 className="w-full sm:w-auto"
               >

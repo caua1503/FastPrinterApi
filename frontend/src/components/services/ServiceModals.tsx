@@ -244,6 +244,7 @@ function RefillServiceModalContent({
             variant="primary"
             className="w-full sm:w-auto"
             disabled={submitting || printers.length === 0 || supplies.length === 0}
+            aria-busy={submitting}
           >
             {submitting ? "Salvando..." : "Registrar"}
           </Button>
@@ -487,6 +488,7 @@ function TrashServiceModalContent({
             variant="primary"
             className="w-full sm:w-auto"
             disabled={submitting || printers.length === 0}
+            aria-busy={submitting}
           >
             {submitting ? "Salvando..." : "Registrar"}
           </Button>
@@ -685,6 +687,7 @@ function MaintenanceServiceModalContent({
             variant="primary"
             className="w-full sm:w-auto"
             disabled={submitting || printers.length === 0}
+            aria-busy={submitting}
           >
             {submitting ? "Salvando..." : "Registrar"}
           </Button>

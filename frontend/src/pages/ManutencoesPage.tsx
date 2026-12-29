@@ -309,6 +309,7 @@ function VisitsPanel({
           variant="secondary"
           size="sm"
           disabled={resolvingId === visit.id}
+          aria-busy={resolvingId === visit.id}
           aria-label={`Concluir visita de ${printerName} em ${formatDateBr(visit.visit_date)}`}
           onClick={() => void handleResolve(visit)}
         >
@@ -320,7 +321,7 @@ function VisitsPanel({
         type="button"
         variant="ghost"
         size="icon-sm"
-        className="size-8"
+        className="size-9 md:size-8"
         aria-label={`Editar visita de ${printerName} em ${formatDateBr(visit.visit_date)}`}
         title="Editar"
         onClick={() => openEdit(visit)}
@@ -331,7 +332,7 @@ function VisitsPanel({
         type="button"
         variant="ghost"
         size="icon-sm"
-        className="size-8 hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+        className="size-9 md:size-8 hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
         aria-label={`Excluir visita de ${printerName} em ${formatDateBr(visit.visit_date)}`}
         title="Excluir"
         onClick={() => {
@@ -407,7 +408,7 @@ function VisitsPanel({
       aria-label="Visitas técnicas"
       className="space-y-3"
     >
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
           <div className="relative min-w-0 w-full sm:w-auto sm:flex-1 sm:min-w-[180px] sm:max-w-[220px]">
             <Search
@@ -441,7 +442,7 @@ function VisitsPanel({
             aria-pressed={onlyOpen}
             onClick={() => setOnlyOpen((prev) => !prev)}
             className={cn(
-              "t-press h-9 px-3 rounded-lg text-[13px] font-medium cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
+              "t-press h-9 w-full sm:w-auto px-3 rounded-lg text-[13px] font-medium cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
               onlyOpen
                 ? "bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--accent)]"
                 : "bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border)] hover:text-[var(--text-primary)]"
@@ -451,13 +452,14 @@ function VisitsPanel({
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+        <div className="flex flex-wrap items-center justify-end gap-2 w-full xl:w-auto shrink-0">
           <Button
             type="button"
             variant="secondary"
             size="sm"
             onClick={() => void loadVisits()}
             disabled={refreshing}
+            aria-busy={refreshing}
           >
             <RefreshCw
               className={cn("w-3.5 h-3.5", refreshing && "animate-spin")}
@@ -695,6 +697,7 @@ function VisitsPanel({
                 variant="destructive"
                 className="w-full sm:w-auto"
                 disabled={deleteSubmitting}
+                aria-busy={deleteSubmitting}
                 onClick={() => void handleConfirmDelete()}
               >
                 {deleteSubmitting ? "Excluindo..." : "Excluir"}
@@ -1543,7 +1546,7 @@ export function ManutencoesPage({
                         aria-pressed={selected}
                         onClick={() => handleSelectPreset(preset.days)}
                         className={cn(
-                          "t-press h-8 px-2.5 rounded-md text-xs font-medium tabular-nums cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
+                          "t-press h-9 sm:h-8 px-3 sm:px-2.5 rounded-md text-xs font-medium tabular-nums cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
                           selected
                             ? "bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border)]"
                             : "text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent"
@@ -1555,13 +1558,13 @@ export function ManutencoesPage({
                   })}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 w-full sm:flex sm:w-auto min-w-0">
                   <Input
                     type="date"
                     value={timeStart}
                     onChange={(event) => setTimeStart(event.target.value)}
                     aria-label="Data inicial"
-                    className="w-36 tabular-nums"
+                    className="w-full sm:w-36 tabular-nums"
                   />
                   <span className="text-xs text-[var(--text-muted)]" aria-hidden="true">
                     até
@@ -1571,7 +1574,7 @@ export function ManutencoesPage({
                     value={timeEnd}
                     onChange={(event) => setTimeEnd(event.target.value)}
                     aria-label="Data final"
-                    className="w-36 tabular-nums"
+                    className="w-full sm:w-36 tabular-nums"
                   />
                 </div>
               </div>
@@ -1584,6 +1587,7 @@ export function ManutencoesPage({
                 size="sm"
                 onClick={handleRefresh}
                 disabled={refreshing}
+                aria-busy={refreshing}
               >
                 <RefreshCw
                   className={cn("w-3.5 h-3.5", refreshing && "animate-spin")}
@@ -1710,7 +1714,7 @@ export function ManutencoesPage({
                                       type="button"
                                       variant="ghost"
                                       size="icon-sm"
-                                      className="size-8"
+                                      className="size-9 sm:size-8"
                                       aria-label={`Editar manutenção de ${printerName} em ${formatDate(item.date)}`}
                                       title="Editar"
                                       onClick={() => openEditMaintenanceModal(item)}
@@ -1721,7 +1725,7 @@ export function ManutencoesPage({
                                       type="button"
                                       variant="ghost"
                                       size="icon-sm"
-                                      className="size-8 hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+                                      className="size-9 sm:size-8 hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
                                       aria-label={`Excluir manutenção de ${printerName} em ${formatDate(item.date)}`}
                                       title="Excluir"
                                       onClick={() => openDeleteMaintenanceModal(item)}
@@ -1923,7 +1927,7 @@ export function ManutencoesPage({
                                       type="button"
                                       variant="ghost"
                                       size="icon-sm"
-                                      className="size-8"
+                                      className="size-9 sm:size-8"
                                       aria-label={`Editar limpeza de ${printerName} em ${formatDate(item.date)}`}
                                       title="Editar"
                                       onClick={() => openEditTrashModal(item)}
@@ -1934,7 +1938,7 @@ export function ManutencoesPage({
                                       type="button"
                                       variant="ghost"
                                       size="icon-sm"
-                                      className="size-8 hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+                                      className="size-9 sm:size-8 hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
                                       aria-label={`Excluir limpeza de ${printerName} em ${formatDate(item.date)}`}
                                       title="Excluir"
                                       onClick={() => openDeleteTrashModal(item)}
@@ -2086,6 +2090,7 @@ export function ManutencoesPage({
                 variant="primary"
                 className="w-full sm:w-auto"
                 disabled={maintenanceSubmitting || (!editingMaintenance && printers.length === 0)}
+                aria-busy={maintenanceSubmitting}
               >
                 {maintenanceSubmitting ? "Salvando..." : "Salvar"}
               </Button>
@@ -2234,6 +2239,7 @@ export function ManutencoesPage({
                 variant="destructive"
                 className="w-full sm:w-auto"
                 disabled={deleteMaintenanceSubmitting}
+                aria-busy={deleteMaintenanceSubmitting}
                 onClick={() => void handleConfirmDeleteMaintenance()}
               >
                 {deleteMaintenanceSubmitting ? "Excluindo..." : "Excluir"}
@@ -2287,6 +2293,7 @@ export function ManutencoesPage({
                 variant="primary"
                 className="w-full sm:w-auto"
                 disabled={trashSubmitting || (!editingTrash && printers.length === 0)}
+                aria-busy={trashSubmitting}
               >
                 {trashSubmitting ? "Salvando..." : "Salvar"}
               </Button>
@@ -2405,6 +2412,7 @@ export function ManutencoesPage({
                 variant="destructive"
                 className="w-full sm:w-auto"
                 disabled={deleteTrashSubmitting}
+                aria-busy={deleteTrashSubmitting}
                 onClick={() => void handleConfirmDeleteTrash()}
               >
                 {deleteTrashSubmitting ? "Excluindo..." : "Excluir"}

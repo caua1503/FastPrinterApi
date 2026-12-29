@@ -222,6 +222,7 @@ function RefillFormModal({
             variant="primary"
             className="w-full sm:w-auto"
             disabled={submitting}
+            aria-busy={submitting}
           >
             {submitting ? "Salvando..." : isEditing ? "Salvar alterações" : "Registrar recarga / troca"}
           </Button>
@@ -412,6 +413,7 @@ function DeleteRefillModal({
             variant="destructive"
             className="w-full sm:w-auto"
             disabled={deleting}
+            aria-busy={deleting}
             onClick={onConfirm}
           >
             {deleting ? "Excluindo..." : "Excluir"}
@@ -948,7 +950,7 @@ export function RecargasPage({
                     aria-pressed={isActive}
                     onClick={() => applyPreset(preset.days)}
                     className={cn(
-                      "t-press h-8 px-2.5 rounded-md text-xs font-medium tabular-nums cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
+                      "t-press h-9 sm:h-8 px-3 sm:px-2.5 rounded-md text-xs font-medium tabular-nums cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
                       isActive
                         ? "bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border)]"
                         : "text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent"
@@ -960,13 +962,13 @@ export function RecargasPage({
               })}
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 w-full sm:flex sm:w-auto min-w-0">
               <Input
                 type="date"
                 aria-label="Data inicial"
                 value={timeStart}
                 onChange={(event) => setTimeStart(event.target.value)}
-                className="w-36 tabular-nums"
+                className="w-full sm:w-36 tabular-nums"
               />
               <span className="text-xs text-[var(--text-muted)]" aria-hidden="true">
                 até
@@ -976,7 +978,7 @@ export function RecargasPage({
                 aria-label="Data final"
                 value={timeEnd}
                 onChange={(event) => setTimeEnd(event.target.value)}
-                className="w-36 tabular-nums"
+                className="w-full sm:w-36 tabular-nums"
               />
             </div>
           </div>
@@ -989,6 +991,7 @@ export function RecargasPage({
             size="sm"
             onClick={handleRefresh}
             disabled={refreshing || isInitialLoading}
+            aria-busy={refreshing}
           >
             <RefreshCw
               className={cn("w-3.5 h-3.5", refreshing && "animate-spin")}
@@ -1156,7 +1159,7 @@ export function RecargasPage({
                                     type="button"
                                     variant="ghost"
                                     size="icon-sm"
-                                    className="size-8"
+                                    className="size-9 sm:size-8"
                                     aria-label={`Editar recarga de ${printerName} em ${formatDateBr(item.date)}`}
                                     title="Editar"
                                     onClick={() => openEditModal(item)}
@@ -1167,7 +1170,7 @@ export function RecargasPage({
                                     type="button"
                                     variant="ghost"
                                     size="icon-sm"
-                                    className="size-8 hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+                                    className="size-9 sm:size-8 hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
                                     aria-label={`Excluir recarga de ${printerName} em ${formatDateBr(item.date)}`}
                                     title="Excluir"
                                     onClick={() => openDeleteModal(item)}

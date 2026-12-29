@@ -101,8 +101,8 @@ export function ServicosPage() {
 
         {printerIdFilter !== null && (
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg-subtle)] px-2.5 py-1 text-xs text-[var(--text-secondary)]">
-              <span>
+            <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg-subtle)] px-2.5 py-1 text-xs text-[var(--text-secondary)]">
+              <span className="min-w-0 truncate">
                 Impressora:{" "}
                 <strong className="font-medium text-[var(--text-primary)]">
                   {filteredPrinterName}
@@ -112,7 +112,7 @@ export function ServicosPage() {
                 type="button"
                 onClick={clearPrinterFilter}
                 aria-label="Limpar filtro de impressora"
-                className="t-press inline-flex items-center justify-center rounded-full p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                className="t-press inline-flex size-6 sm:size-5 -mr-1 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
               >
                 <X className="w-3 h-3" aria-hidden="true" />
               </button>
