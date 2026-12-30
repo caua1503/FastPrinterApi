@@ -216,7 +216,7 @@ export function PublicPrinterPage({ token }: { token: string }) {
       const response = await createPublicPrinterRequest(token, {
         request_type: selectedRequestType,
         requester_name: trimmedName,
-        notes: requestNotes.trim() || null,
+        notes: selectedRequestType === "manutencao" ? requestNotes.trim() || null : null,
       });
       setRequestSuccess(response.message || "Solicitação enviada com sucesso.");
       setSelectedRequestType(null);
@@ -736,21 +736,23 @@ export function PublicPrinterPage({ token }: { token: string }) {
                       />
                     </div>
 
-                    <div className="space-y-1">
-                      <label htmlFor="request-notes" className="text-xs font-medium text-[var(--text-secondary)]">
-                        Observação (opcional)
-                      </label>
-                      <textarea
-                        id="request-notes"
-                        disabled={submittingRequest}
-                        value={requestNotes}
-                        onChange={(e) => setRequestNotes(e.target.value)}
-                        maxLength={500}
-                        rows={3}
-                        placeholder="Ex.: Impressão saindo falhada ou toner acabando"
-                        className="w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-base sm:text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
-                      />
-                    </div>
+                    {selectedRequestType === "manutencao" && (
+                      <div className="space-y-1">
+                        <label htmlFor="request-notes" className="text-xs font-medium text-[var(--text-secondary)]">
+                          Observação (opcional)
+                        </label>
+                        <textarea
+                          id="request-notes"
+                          disabled={submittingRequest}
+                          value={requestNotes}
+                          onChange={(e) => setRequestNotes(e.target.value)}
+                          maxLength={500}
+                          rows={3}
+                          placeholder="Ex.: Impressão saindo falhada ou toner acabando"
+                          className="w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-base sm:text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
+                        />
+                      </div>
+                    )}
 
                     <Button
                       type="submit"
