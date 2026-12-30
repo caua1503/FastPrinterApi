@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   AlertTriangle,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -20,11 +21,17 @@ import { Modal } from "../ui/Modal";
 import { Badge } from "../ui/StatusBadge";
 import {
   buildPublicQrUrl,
+  clampDimensionMm,
+  clampOffsetMm,
   DEFAULT_COLOR_ACCENT,
   getPresetSettings,
   getSizeSpec,
   loadQrLabelSettings,
+  QR_LABEL_MAX_MM,
+  QR_LABEL_MIN_MM,
   QR_LABEL_SIZES,
+  QR_OFFSET_MAX_MM,
+  QR_OFFSET_MIN_MM,
   QrLabelSvg,
   renderQrLabelToPngDataUrl,
   saveQrLabelSettings,
@@ -78,6 +85,13 @@ export function QrLabelModal({
   onTokenRegenerated,
 }: QrLabelModalProps) {
   const [settings, setSettings] = useState<QrLabelSettings>(() => loadQrLabelSettings());
+  const [customWidthInput, setCustomWidthInput] = useState(() => String(settings.customWidthMm));
+  const [customHeightInput, setCustomHeightInput] = useState(() => String(settings.customHeightMm));
+  const [offsetXInput, setOffsetXInput] = useState(() => String(settings.offsetXMm));
+  const [offsetYInput, setOffsetYInput] = useState(() => String(settings.offsetYMm));
+  const [showFineTune, setShowFineTune] = useState(
+    () => settings.offsetXMm !== 0 || settings.offsetYMm !== 0
+  );
   const [previewIndex, setPreviewIndex] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
@@ -99,7 +113,13 @@ export function QrLabelModal({
   );
   const activeHasToken = activePrinter ? hasValidQrToken(activePrinter) : false;
   const isBusy = regenerating || generatingMissing;
-  const sizeSpec = useMemo(() => getSizeSpec(settings.sizeKey), [settings.sizeKey]);
+  const sizeSpec = useMemo(
+    () => getSizeSpec(settings.sizeKey, settings.customWidthMm, settings.customHeightMm),
+    [settings.sizeKey, settings.customWidthMm, settings.customHeightMm]
+  );
+  const sizeFileTag =
+    sizeSpec.key === "custom" ? `${sizeSpec.widthMm}x${sizeSpec.heightMm}` : sizeSpec.key;
+  const hasOffset = settings.offsetXMm !== 0 || settings.offsetYMm !== 0;
   const showLocalhostWarning = useMemo(
     () => isLocalhostUrl(settings.baseUrl),
     [settings.baseUrl]
@@ -151,6 +171,46 @@ export function QrLabelModal({
     }));
   }
 
+  function handleCustomDimensionChange(field: "customWidthMm" | "customHeightMm", raw: string) {
+    if (field === "customWidthMm") setCustomWidthInput(raw);
+    else setCustomHeightInput(raw);
+    if (!raw.trim()) return;
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed >= QR_LABEL_MIN_MM && parsed <= QR_LABEL_MAX_MM) {
+      updateSettings({ [field]: Math.round(parsed) });
+    }
+  }
+
+  function handleCustomDimensionBlur(field: "customWidthMm" | "customHeightMm", raw: string) {
+    const clamped = clampDimensionMm(raw.trim() === "" ? settings[field] : raw, settings[field]);
+    updateSettings({ [field]: clamped });
+    if (field === "customWidthMm") setCustomWidthInput(String(clamped));
+    else setCustomHeightInput(String(clamped));
+  }
+
+  function handleOffsetChange(field: "offsetXMm" | "offsetYMm", raw: string) {
+    if (field === "offsetXMm") setOffsetXInput(raw);
+    else setOffsetYInput(raw);
+    if (!raw.trim() || raw === "-" || raw === "+") return;
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed >= QR_OFFSET_MIN_MM && parsed <= QR_OFFSET_MAX_MM) {
+      updateSettings({ [field]: clampOffsetMm(parsed) });
+    }
+  }
+
+  function handleOffsetBlur(field: "offsetXMm" | "offsetYMm", raw: string) {
+    const clamped = clampOffsetMm(raw.trim() === "" || raw === "-" || raw === "+" ? 0 : raw);
+    updateSettings({ [field]: clamped });
+    if (field === "offsetXMm") setOffsetXInput(String(clamped));
+    else setOffsetYInput(String(clamped));
+  }
+
+  function handleResetOffsets() {
+    updateSettings({ offsetXMm: 0, offsetYMm: 0 });
+    setOffsetXInput("0");
+    setOffsetYInput("0");
+  }
+
   async function handleDownloadPng() {
     if (!previewSvgRef.current || !activePrinter) return;
     setActionError(null);
@@ -164,7 +224,7 @@ export function QrLabelModal({
       );
       const link = document.createElement("a");
       link.href = dataUrl;
-      link.download = `qr-${slugifyFilename(activePrinter.name)}-${sizeSpec.key}.png`;
+      link.download = `qr-${slugifyFilename(activePrinter.name)}-${sizeFileTag}.png`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -183,7 +243,7 @@ export function QrLabelModal({
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `qr-${slugifyFilename(activePrinter.name)}-${sizeSpec.key}.svg`;
+    link.download = `qr-${slugifyFilename(activePrinter.name)}-${sizeFileTag}.svg`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -562,9 +622,14 @@ export function QrLabelModal({
                 <NativeSelect
                   id="qr-size-select"
                   value={settings.sizeKey}
-                  onChange={(event) =>
-                    updateSettings({ sizeKey: event.target.value as QrLabelSizeKey })
-                  }
+                  onChange={(event) => {
+                    const nextKey = event.target.value as QrLabelSizeKey;
+                    updateSettings({ sizeKey: nextKey });
+                    if (nextKey === "custom") {
+                      setCustomWidthInput(String(settings.customWidthMm));
+                      setCustomHeightInput(String(settings.customHeightMm));
+                    }
+                  }}
                   className="text-base sm:text-[13px]"
                 >
                   {QR_LABEL_SIZES.map((spec) => (
@@ -572,6 +637,7 @@ export function QrLabelModal({
                       {spec.label}
                     </option>
                   ))}
+                  <option value="custom">Personalizado</option>
                 </NativeSelect>
               </div>
 
@@ -595,6 +661,157 @@ export function QrLabelModal({
                 </NativeSelect>
               </div>
             </div>
+
+            {settings.sizeKey === "custom" && (
+              <div className="grid grid-cols-2 gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 p-3">
+                <div className="space-y-1">
+                  <label
+                    htmlFor="qr-custom-width"
+                    className="block text-xs font-medium text-[var(--text-secondary)]"
+                  >
+                    Largura (mm)
+                  </label>
+                  <Input
+                    id="qr-custom-width"
+                    type="number"
+                    inputMode="numeric"
+                    min={QR_LABEL_MIN_MM}
+                    max={QR_LABEL_MAX_MM}
+                    step={1}
+                    value={customWidthInput}
+                    onChange={(event) =>
+                      handleCustomDimensionChange("customWidthMm", event.target.value)
+                    }
+                    onBlur={(event) =>
+                      handleCustomDimensionBlur("customWidthMm", event.target.value)
+                    }
+                    className="tabular-nums text-base sm:text-[13px]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label
+                    htmlFor="qr-custom-height"
+                    className="block text-xs font-medium text-[var(--text-secondary)]"
+                  >
+                    Altura (mm)
+                  </label>
+                  <Input
+                    id="qr-custom-height"
+                    type="number"
+                    inputMode="numeric"
+                    min={QR_LABEL_MIN_MM}
+                    max={QR_LABEL_MAX_MM}
+                    step={1}
+                    value={customHeightInput}
+                    onChange={(event) =>
+                      handleCustomDimensionChange("customHeightMm", event.target.value)
+                    }
+                    onBlur={(event) =>
+                      handleCustomDimensionBlur("customHeightMm", event.target.value)
+                    }
+                    className="tabular-nums text-base sm:text-[13px]"
+                  />
+                </div>
+                <p className="col-span-2 text-[11px] text-[var(--text-muted)]">
+                  Faixa segura: {QR_LABEL_MIN_MM} a {QR_LABEL_MAX_MM} mm.
+                </p>
+              </div>
+            )}
+
+            {settings.printMedia === "thermal" && (
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50">
+                <button
+                  type="button"
+                  aria-expanded={showFineTune}
+                  aria-controls="qr-fine-tune-panel"
+                  onClick={() => setShowFineTune((prev) => !prev)}
+                  className="flex w-full items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                >
+                  <span className="flex items-center gap-2">
+                    <span>Ajuste fino (térmica)</span>
+                    {hasOffset && (
+                      <span className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
+                        X {settings.offsetXMm > 0 ? `+${settings.offsetXMm}` : settings.offsetXMm} · Y{" "}
+                        {settings.offsetYMm > 0 ? `+${settings.offsetYMm}` : settings.offsetYMm} mm
+                      </span>
+                    )}
+                  </span>
+                  <ChevronDown
+                    className={cn(
+                      "w-3.5 h-3.5 shrink-0 transition-transform",
+                      showFineTune && "rotate-180"
+                    )}
+                    aria-hidden="true"
+                  />
+                </button>
+
+                {showFineTune && (
+                  <div
+                    id="qr-fine-tune-panel"
+                    className="px-3 pb-3 pt-1 space-y-2 border-t border-[var(--border-subtle)]"
+                  >
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="qr-offset-x"
+                          className="block text-[11px] font-medium text-[var(--text-muted)]"
+                        >
+                          Horizontal (X, mm)
+                        </label>
+                        <Input
+                          id="qr-offset-x"
+                          type="number"
+                          inputMode="decimal"
+                          min={QR_OFFSET_MIN_MM}
+                          max={QR_OFFSET_MAX_MM}
+                          step={0.5}
+                          value={offsetXInput}
+                          onChange={(event) => handleOffsetChange("offsetXMm", event.target.value)}
+                          onBlur={(event) => handleOffsetBlur("offsetXMm", event.target.value)}
+                          className="tabular-nums text-base sm:text-[13px]"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="qr-offset-y"
+                          className="block text-[11px] font-medium text-[var(--text-muted)]"
+                        >
+                          Vertical (Y, mm)
+                        </label>
+                        <Input
+                          id="qr-offset-y"
+                          type="number"
+                          inputMode="decimal"
+                          min={QR_OFFSET_MIN_MM}
+                          max={QR_OFFSET_MAX_MM}
+                          step={0.5}
+                          value={offsetYInput}
+                          onChange={(event) => handleOffsetChange("offsetYMm", event.target.value)}
+                          onBlur={(event) => handleOffsetBlur("offsetYMm", event.target.value)}
+                          className="tabular-nums text-base sm:text-[13px]"
+                        />
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        Só na impressão ({QR_OFFSET_MIN_MM} a +{QR_OFFSET_MAX_MM} mm; valores altos podem recortar a borda).
+                      </p>
+                      {hasOffset && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={handleResetOffsets}
+                          className="shrink-0 h-7 px-2 text-xs"
+                        >
+                          Zerar
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
               <div className="space-y-1.5">
@@ -826,6 +1043,11 @@ export function QrLabelModal({
             </div>
           </div>
         </div>
+        {settings.printMedia === "thermal" && (
+          <p className="text-[11px] text-[var(--text-muted)] text-center sm:text-right leading-snug pt-1">
+            No diálogo do Windows: papel {sizeSpec.widthMm}×{sizeSpec.heightMm} mm, Margens: Nenhuma, Escala: 100% e sem Cabeçalhos/rodapés.
+          </p>
+        )}
       </Modal>
 
       {printModeActive &&
@@ -837,21 +1059,34 @@ export function QrLabelModal({
               validPrinters.map((item) => (
                 <div
                   key={item.id}
-                  className="qr-print-thermal-page"
+                  className="qr-print-item"
                   style={{
                     width: `${sizeSpec.widthMm}mm`,
                     height: `${sizeSpec.heightMm}mm`,
                   }}
                 >
-                  <QrLabelSvg
-                    printer={item}
-                    settings={settings}
+                  <div
                     style={{
-                      width: `${sizeSpec.widthMm}mm`,
-                      height: `${sizeSpec.heightMm}mm`,
-                      display: "block",
+                      width: "100%",
+                      height: "100%",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      transform: hasOffset
+                        ? `translate(${settings.offsetXMm}mm, ${settings.offsetYMm}mm)`
+                        : undefined,
                     }}
-                  />
+                  >
+                    <QrLabelSvg
+                      printer={item}
+                      settings={settings}
+                      style={{
+                        width: "100%",
+                        height: "100%",
+                        display: "block",
+                      }}
+                    />
+                  </div>
                 </div>
               ))
             ) : (
