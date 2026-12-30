@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertCircle,
   CalendarClock,
@@ -13,12 +14,14 @@ import {
   RefreshCw,
   Trash2,
   Wrench,
+  X,
 } from "lucide-react";
 import { Badge, type StatusTone } from "../components/ui/StatusBadge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent } from "../components/ui/card";
 import { CopyableIp } from "../components/ui/CopyableText";
 import { Input } from "../components/ui/input";
+import { Modal } from "../components/ui/Modal";
 import { ThemeSwitcher } from "../components/ui/ThemeSwitcher";
 import { useAuth } from "../context/AuthContext";
 import { useRouter } from "../context/RouterContext";
@@ -41,6 +44,58 @@ import type {
 } from "../types";
 
 type CheckinAction = "visit" | "maintenance" | "refill" | "trash";
+
+type ToastNotice = {
+  id: number;
+  title: string;
+  message: string;
+};
+
+type RequestErrorState = {
+  message: string;
+  tone: "warn" | "danger";
+  fieldError?: boolean;
+};
+
+const CHECKIN_ACTION_META: Record<
+  CheckinAction,
+  {
+    modalTitle: string;
+    actionLabel: string;
+    defaultDescription: string;
+    toastTitle: string;
+    toastMessage: (printerName: string) => string;
+  }
+> = {
+  visit: {
+    modalTitle: "Confirmar visita técnica",
+    actionLabel: "Visita / Verificar toner",
+    defaultDescription: "Visita técnica — verificação de nível de toner/insumo",
+    toastTitle: "Visita registrada",
+    toastMessage: (name) => `Visita técnica registrada para ${name}.`,
+  },
+  maintenance: {
+    modalTitle: "Confirmar manutenção preventiva",
+    actionLabel: "Manutenção preventiva",
+    defaultDescription: "Manutenção preventiva",
+    toastTitle: "Manutenção registrada",
+    toastMessage: (name) => `Manutenção preventiva registrada para ${name}.`,
+  },
+  refill: {
+    modalTitle: "Confirmar recarga",
+    actionLabel: "Registrar recarga",
+    defaultDescription: "Recarga registrada via QR Code",
+    toastTitle: "Recarga registrada",
+    toastMessage: (name) => `Recarga registrada para ${name}.`,
+  },
+  trash: {
+    modalTitle: "Confirmar limpeza de lixeira",
+    actionLabel: "Limpeza de lixeira",
+    defaultDescription: "Limpeza de lixeira registrada via QR Code",
+    toastTitle: "Limpeza registrada",
+    toastMessage: (name) => `Limpeza de lixeira registrada para ${name}.`,
+  },
+};
 
 const SUPPLY_LEVEL_CHIPS: { value: SupplyLevel; label: string }[] = [
   { value: "ok", label: "OK" },
@@ -137,17 +192,29 @@ export function PublicPrinterPage({ token }: { token: string }) {
   const [requesterName, setRequesterName] = useState("");
   const [requestNotes, setRequestNotes] = useState("");
   const [submittingRequest, setSubmittingRequest] = useState(false);
-  const [requestError, setRequestError] = useState<string | null>(null);
-  const [requestSuccess, setRequestSuccess] = useState<string | null>(null);
+  const [requestError, setRequestError] = useState<RequestErrorState | null>(null);
+  const [toast, setToast] = useState<ToastNotice | null>(null);
 
   const [supplyLevel, setSupplyLevel] = useState<SupplyLevel>("ok");
+  const [pendingCheckinAction, setPendingCheckinAction] = useState<CheckinAction | null>(null);
   const [checkinBusy, setCheckinBusy] = useState<CheckinAction | "custom" | null>(null);
   const [checkinError, setCheckinError] = useState<string | null>(null);
-  const [checkinSuccess, setCheckinSuccess] = useState<string | null>(null);
   const [customOpen, setCustomOpen] = useState(false);
   const [customType, setCustomType] = useState<CheckinAction>("visit");
   const [customText, setCustomText] = useState("");
   const [clockLabel, setClockLabel] = useState(currentTimeLabel);
+
+  const showToast = useCallback((title: string, message: string) => {
+    setToast({ id: Date.now(), title, message });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => {
+      setToast((current) => (current?.id === toast.id ? null : current));
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setClockLabel(currentTimeLabel()), 30_000);
@@ -200,47 +267,78 @@ export function PublicPrinterPage({ token }: { token: string }) {
 
   const handleRequestSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!selectedRequestType) return;
+    if (!selectedRequestType || submittingRequest) return;
 
+    const requestType = selectedRequestType;
     const trimmedName = requesterName.trim();
     if (trimmedName.length < 2 || trimmedName.length > 100) {
-      setRequestError("Informe seu nome (entre 2 e 100 caracteres).");
+      setRequestError({
+        message: "Informe seu nome (entre 2 e 100 caracteres).",
+        tone: "danger",
+        fieldError: true,
+      });
       return;
     }
 
     setSubmittingRequest(true);
     setRequestError(null);
-    setRequestSuccess(null);
 
     try {
       const response = await createPublicPrinterRequest(token, {
-        request_type: selectedRequestType,
+        request_type: requestType,
         requester_name: trimmedName,
-        notes: selectedRequestType === "manutencao" ? requestNotes.trim() || null : null,
+        notes: requestType === "manutencao" ? requestNotes.trim() || null : null,
       });
-      setRequestSuccess(response.message || "Solicitação enviada com sucesso.");
-      setSelectedRequestType(null);
+      const printerName = response.printer_name || publicInfo?.name || "impressora";
+      const typeLabel = requestType === "recarga" ? "Recarga" : "Manutenção";
       setRequesterName("");
       setRequestNotes("");
+      setRequestError(null);
+      setSelectedRequestType(null);
+      showToast(
+        "Solicitação enviada",
+        `${typeLabel} solicitada para ${printerName} por ${response.requester_name || trimmedName}.`
+      );
     } catch (err) {
-      if (err instanceof ApiError && (err.status === 422 || err.status === 429)) {
-        setRequestError(extractApiMessage(err, "Não foi possível enviar a solicitação."));
+      if (err instanceof ApiError && err.status === 429) {
+        setRequestError({
+          message: extractApiMessage(
+            err,
+            "Já existe uma solicitação recente deste tipo para esta impressora. Aguarde alguns minutos."
+          ),
+          tone: "warn",
+        });
+      } else if (err instanceof ApiError && err.status === 422) {
+        setRequestError({
+          message: extractApiMessage(err, "Verifique os dados informados e tente novamente."),
+          tone: "danger",
+          fieldError: true,
+        });
       } else {
-        setRequestError(extractApiMessage(err, "Erro ao enviar solicitação. Tente novamente."));
+        setRequestError({
+          message: extractApiMessage(err, "Erro ao enviar solicitação. Tente novamente."),
+          tone: "danger",
+        });
       }
     } finally {
       setSubmittingRequest(false);
     }
   };
 
+  const openCheckinConfirm = (action: CheckinAction) => {
+    if (checkinBusy !== null) return;
+    setCheckinError(null);
+    setPendingCheckinAction(action);
+  };
+
   const runCheckin = async (action: CheckinAction, notesOverride?: string) => {
-    if (!techPrinter) return;
+    if (!techPrinter || checkinBusy !== null) return;
     const today = todayIso();
     const custom = notesOverride?.trim();
+    const meta = CHECKIN_ACTION_META[action];
 
     setCheckinBusy(notesOverride !== undefined ? "custom" : action);
     setCheckinError(null);
-    setCheckinSuccess(null);
 
     try {
       if (action === "visit") {
@@ -250,39 +348,37 @@ export function PublicPrinterPage({ token }: { token: string }) {
           supply_level: supplyLevel,
           planned_action: "none",
           next_action_date: null,
-          notes: custom || "Visita técnica — verificação de nível de toner/insumo",
+          notes: custom || meta.defaultDescription,
         });
-        setCheckinSuccess("Visita registrada com sucesso.");
       } else if (action === "maintenance") {
         await createMaintenanceHistory({
           printer_id: techPrinter.id,
           date: today,
           event_type: "Preventiva",
-          description: custom || "Manutenção preventiva",
+          description: custom || meta.defaultDescription,
         });
-        setCheckinSuccess("Manutenção registrada com sucesso.");
       } else if (action === "refill") {
         await createRefillHistory({
           printer_id: techPrinter.id,
           date: today,
           event_type: "Recarga",
           supply_id: techPrinter.supply_id.id,
-          description: custom || "Recarga registrada via QR Code",
+          description: custom || meta.defaultDescription,
         });
-        setCheckinSuccess("Recarga registrada com sucesso.");
       } else {
         await createTrashHistory({
           printer_id: techPrinter.id,
           date: today,
-          description: custom || "Limpeza de lixeira registrada via QR Code",
+          description: custom || meta.defaultDescription,
         });
-        setCheckinSuccess("Limpeza de lixeira registrada com sucesso.");
       }
 
       if (notesOverride !== undefined) {
         setCustomText("");
         setCustomOpen(false);
       }
+      setPendingCheckinAction(null);
+      showToast(meta.toastTitle, meta.toastMessage(techPrinter.name));
       await loadData();
     } catch (err) {
       setCheckinError(extractApiMessage(err, "Não foi possível registrar a ação."));
@@ -293,6 +389,9 @@ export function PublicPrinterPage({ token }: { token: string }) {
 
   const todayFormatted = formatDateBr(todayIso());
   const forecastDate = techPrinter?.effective_next_refill ?? techPrinter?.forecast ?? null;
+  const activeSupplyLabel =
+    SUPPLY_LEVEL_CHIPS.find((chip) => chip.value === supplyLevel)?.label ?? supplyLevel;
+  const pendingMeta = pendingCheckinAction ? CHECKIN_ACTION_META[pendingCheckinAction] : null;
 
   return (
     <div className="min-h-dvh overflow-x-clip bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -423,20 +522,10 @@ export function PublicPrinterPage({ token }: { token: string }) {
                   </div>
                 </div>
 
-                {checkinSuccess && (
-                  <div
-                    role="status"
-                    className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] px-3 py-2 text-xs text-[var(--status-ok)]"
-                  >
-                    <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
-                    <span>{checkinSuccess}</span>
-                  </div>
-                )}
-
-                {checkinError && (
+                {checkinError && !pendingCheckinAction && (
                   <div
                     role="alert"
-                    className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] px-3 py-2 text-xs text-[var(--status-danger)]"
+                    className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger)]"
                   >
                     <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
                     <span>{checkinError}</span>
@@ -472,11 +561,10 @@ export function PublicPrinterPage({ token }: { token: string }) {
                     type="button"
                     className="w-full"
                     disabled={checkinBusy !== null}
-                    aria-busy={checkinBusy === "visit"}
-                    onClick={() => void runCheckin("visit")}
+                    onClick={() => openCheckinConfirm("visit")}
                   >
                     <CheckCircle2 className="size-4" aria-hidden="true" />
-                    {checkinBusy === "visit" ? "Registrando..." : "Visita / Verificar toner"}
+                    Visita / Verificar toner
                   </Button>
                 </div>
 
@@ -486,33 +574,30 @@ export function PublicPrinterPage({ token }: { token: string }) {
                     variant="outline"
                     className="w-full justify-start"
                     disabled={checkinBusy !== null}
-                    aria-busy={checkinBusy === "maintenance"}
-                    onClick={() => void runCheckin("maintenance")}
+                    onClick={() => openCheckinConfirm("maintenance")}
                   >
                     <Wrench className="size-4 text-[var(--accent)]" aria-hidden="true" />
-                    {checkinBusy === "maintenance" ? "Registrando..." : "Manutenção preventiva"}
+                    Manutenção preventiva
                   </Button>
                   <Button
                     type="button"
                     variant="outline"
                     className="w-full justify-start"
                     disabled={checkinBusy !== null}
-                    aria-busy={checkinBusy === "refill"}
-                    onClick={() => void runCheckin("refill")}
+                    onClick={() => openCheckinConfirm("refill")}
                   >
                     <Droplets className="size-4 text-[var(--accent)]" aria-hidden="true" />
-                    {checkinBusy === "refill" ? "Registrando..." : "Registrar recarga"}
+                    Registrar recarga
                   </Button>
                   <Button
                     type="button"
                     variant="outline"
                     className="w-full justify-start"
                     disabled={checkinBusy !== null}
-                    aria-busy={checkinBusy === "trash"}
-                    onClick={() => void runCheckin("trash")}
+                    onClick={() => openCheckinConfirm("trash")}
                   >
                     <Trash2 className="size-4 text-[var(--accent)]" aria-hidden="true" />
-                    {checkinBusy === "trash" ? "Registrando..." : "Limpeza de lixeira"}
+                    Limpeza de lixeira
                   </Button>
                 </div>
 
@@ -621,7 +706,7 @@ export function PublicPrinterPage({ token }: { token: string }) {
                 </div>
 
                 <div className="grid grid-cols-3 gap-2 pt-3 border-t border-[var(--border)]">
-                  <div className="rounded-lg bg-[var(--bg-subtle)] p-2 min-w-0">
+                  <div className="rounded-lg bg-[var(--bg-subtle)] p-2 min-w-0 flex flex-col justify-between">
                     <p className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
                       Última recarga
                     </p>
@@ -629,7 +714,7 @@ export function PublicPrinterPage({ token }: { token: string }) {
                       {formatDateOrFallback(publicInfo.last_refill)}
                     </p>
                   </div>
-                  <div className="rounded-lg bg-[var(--bg-subtle)] p-2 min-w-0">
+                  <div className="rounded-lg bg-[var(--bg-subtle)] p-2 min-w-0 flex flex-col justify-between">
                     <p className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
                       Última manutenção
                     </p>
@@ -637,7 +722,7 @@ export function PublicPrinterPage({ token }: { token: string }) {
                       {formatDateOrFallback(publicInfo.last_maintenance)}
                     </p>
                   </div>
-                  <div className="rounded-lg bg-[var(--bg-subtle)] p-2 min-w-0">
+                  <div className="rounded-lg bg-[var(--bg-subtle)] p-2 min-w-0 flex flex-col justify-between">
                     <p className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
                       Última visita
                     </p>
@@ -649,16 +734,6 @@ export function PublicPrinterPage({ token }: { token: string }) {
               </CardContent>
             </Card>
 
-            {requestSuccess && (
-              <div
-                role="status"
-                className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3.5 py-3 text-sm text-[var(--status-ok)]"
-              >
-                <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
-                <span>{requestSuccess}</span>
-              </div>
-            )}
-
             <div className="grid grid-cols-1 gap-3">
               <Button
                 type="button"
@@ -667,7 +742,6 @@ export function PublicPrinterPage({ token }: { token: string }) {
                 onClick={() => {
                   setSelectedRequestType("recarga");
                   setRequestError(null);
-                  setRequestSuccess(null);
                 }}
               >
                 <Droplets className="size-4" aria-hidden="true" />
@@ -681,7 +755,6 @@ export function PublicPrinterPage({ token }: { token: string }) {
                 onClick={() => {
                   setSelectedRequestType("manutencao");
                   setRequestError(null);
-                  setRequestSuccess(null);
                 }}
               >
                 <Wrench className="size-4" aria-hidden="true" />
@@ -711,11 +784,17 @@ export function PublicPrinterPage({ token }: { token: string }) {
 
                     {requestError && (
                       <div
+                        id="public-request-error"
                         role="alert"
-                        className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] px-3 py-2 text-xs text-[var(--status-danger)]"
+                        className={cn(
+                          "flex items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-xs",
+                          requestError.tone === "warn"
+                            ? "bg-[var(--status-warn-bg)] text-[var(--status-warn)]"
+                            : "bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+                        )}
                       >
                         <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
-                        <span>{requestError}</span>
+                        <span>{requestError.message}</span>
                       </div>
                     )}
 
@@ -731,6 +810,8 @@ export function PublicPrinterPage({ token }: { token: string }) {
                         required
                         minLength={2}
                         maxLength={100}
+                        aria-invalid={requestError?.fieldError ? true : undefined}
+                        aria-describedby={requestError?.fieldError ? "public-request-error" : undefined}
                         placeholder="Ex.: Maria Silva"
                         className="text-base sm:text-[13px]"
                       />
@@ -782,6 +863,132 @@ export function PublicPrinterPage({ token }: { token: string }) {
           </div>
         ) : null}
       </div>
+
+      {showTechMode && techPrinter && pendingCheckinAction && pendingMeta && (
+        <Modal
+          open
+          size="sm"
+          title={pendingMeta.modalTitle}
+          closeDisabled={checkinBusy !== null}
+          onClose={() => {
+            if (checkinBusy !== null) return;
+            setPendingCheckinAction(null);
+            setCheckinError(null);
+          }}
+          footer={
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={checkinBusy !== null}
+                onClick={() => {
+                  setPendingCheckinAction(null);
+                  setCheckinError(null);
+                }}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                disabled={checkinBusy !== null}
+                aria-busy={checkinBusy !== null}
+                onClick={() => void runCheckin(pendingCheckinAction)}
+              >
+                {checkinBusy !== null ? "Registrando..." : "Confirmar registro"}
+              </Button>
+            </>
+          }
+        >
+          <dl className="space-y-2.5 text-xs">
+            <div className="flex items-start justify-between gap-3">
+              <dt className="text-[var(--text-muted)] shrink-0">Impressora</dt>
+              <dd className="font-medium text-[var(--text-primary)] text-right break-words">
+                {techPrinter.name}
+              </dd>
+            </div>
+            <div className="flex items-start justify-between gap-3">
+              <dt className="text-[var(--text-muted)] shrink-0">Ação</dt>
+              <dd className="font-medium text-[var(--text-primary)] text-right">
+                {pendingMeta.actionLabel}
+              </dd>
+            </div>
+            <div className="flex items-start justify-between gap-3">
+              <dt className="text-[var(--text-muted)] shrink-0">Data / hora</dt>
+              <dd className="font-medium tabular-nums text-[var(--text-primary)] text-right">
+                {todayFormatted} · {clockLabel}
+              </dd>
+            </div>
+            {pendingCheckinAction === "visit" && (
+              <div className="flex items-start justify-between gap-3">
+                <dt className="text-[var(--text-muted)] shrink-0">Nível do toner</dt>
+                <dd className="font-medium text-[var(--text-primary)] text-right">
+                  {activeSupplyLabel}
+                </dd>
+              </div>
+            )}
+            {pendingCheckinAction === "refill" && (
+              <div className="flex items-start justify-between gap-3">
+                <dt className="text-[var(--text-muted)] shrink-0">Suprimento padrão</dt>
+                <dd className="font-medium text-[var(--text-primary)] text-right break-words">
+                  {techPrinter.supply_id.name}
+                </dd>
+              </div>
+            )}
+            <div className="flex items-start justify-between gap-3 pt-2 border-t border-[var(--border-subtle)]">
+              <dt className="text-[var(--text-muted)] shrink-0">Observação</dt>
+              <dd className="text-[var(--text-secondary)] text-right break-words">
+                {pendingMeta.defaultDescription}
+              </dd>
+            </div>
+          </dl>
+
+          {checkinError && (
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger)]"
+            >
+              <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+              <span>{checkinError}</span>
+            </div>
+          )}
+        </Modal>
+      )}
+
+      {toast &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[70] flex justify-center px-4 pointer-events-none">
+            <div
+              key={toast.id}
+              role="status"
+              aria-live="polite"
+              className="t-panel-reveal pointer-events-auto w-full max-w-sm rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] shadow-[var(--shadow-popover)] p-3.5"
+            >
+              <div className="flex items-start gap-2.5">
+                <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-[var(--status-ok-bg)] text-[var(--status-ok)]">
+                  <CheckCircle2 className="size-4" aria-hidden="true" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold leading-snug text-[var(--text-primary)]">
+                    {toast.title}
+                  </p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-[var(--text-secondary)] break-words">
+                    {toast.message}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Fechar aviso"
+                  onClick={() => setToast(null)}
+                  className="t-press -mr-1 -mt-1 inline-flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                >
+                  <X className="size-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
