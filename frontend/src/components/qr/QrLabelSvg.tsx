@@ -4,8 +4,13 @@ import type { PrinterApi } from "../../types";
 
 export type QrLabelPreset = "minimal" | "complete";
 export type QrLabelColorMode = "bw" | "color";
-export type QrLabelSizeKey = "40x40" | "50x50" | "60x60" | "60x90";
+export type QrLabelSizeKey = "40x40" | "50x50" | "60x60" | "70x70" | "60x90" | "custom";
 export type QrPrintMediaMode = "thermal" | "a4";
+
+export const QR_LABEL_MIN_MM = 20;
+export const QR_LABEL_MAX_MM = 150;
+export const QR_OFFSET_MIN_MM = -15;
+export const QR_OFFSET_MAX_MM = 15;
 
 export interface QrLabelSizeSpec {
   key: QrLabelSizeKey;
@@ -18,6 +23,7 @@ export const QR_LABEL_SIZES: readonly QrLabelSizeSpec[] = [
   { key: "40x40", label: "40 × 40 mm", widthMm: 40, heightMm: 40 },
   { key: "50x50", label: "50 × 50 mm", widthMm: 50, heightMm: 50 },
   { key: "60x60", label: "60 × 60 mm", widthMm: 60, heightMm: 60 },
+  { key: "70x70", label: "70 × 70 mm", widthMm: 70, heightMm: 70 },
   { key: "60x90", label: "60 × 90 mm", widthMm: 60, heightMm: 90 },
 ];
 
@@ -26,6 +32,10 @@ export interface QrLabelSettings {
   colorMode: QrLabelColorMode;
   accentColor: string;
   sizeKey: QrLabelSizeKey;
+  customWidthMm: number;
+  customHeightMm: number;
+  offsetXMm: number;
+  offsetYMm: number;
   printMedia: QrPrintMediaMode;
   a4CutBorder: boolean;
   showCenterIcon: boolean;
@@ -99,9 +109,39 @@ export function getPresetSettings(preset: QrLabelPreset): Pick<
   };
 }
 
+function parseFiniteNumber(value: unknown): number | null {
+  if (
+    value === null ||
+    typeof value === "boolean" ||
+    (typeof value === "string" && value.trim() === "")
+  ) {
+    return null;
+  }
+  const numeric = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(numeric) ? numeric : null;
+}
+
+export function clampDimensionMm(value: unknown, fallback: number): number {
+  const numeric = parseFiniteNumber(value);
+  if (numeric === null) return fallback;
+  return Math.min(QR_LABEL_MAX_MM, Math.max(QR_LABEL_MIN_MM, Math.round(numeric)));
+}
+
+export function clampOffsetMm(value: unknown, fallback = 0): number {
+  const numeric = parseFiniteNumber(value);
+  if (numeric === null) return fallback;
+  const clamped = Math.min(QR_OFFSET_MAX_MM, Math.max(QR_OFFSET_MIN_MM, numeric));
+  const rounded = Math.round(clamped * 2) / 2;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
 export function getDefaultQrLabelSettings(): QrLabelSettings {
   return {
     ...getPresetSettings("minimal"),
+    customWidthMm: 70,
+    customHeightMm: 70,
+    offsetXMm: 0,
+    offsetYMm: 0,
     accentColor: DEFAULT_COLOR_ACCENT,
     printMedia: "thermal",
     a4CutBorder: true,
@@ -115,23 +155,57 @@ export function loadQrLabelSettings(): QrLabelSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return defaults;
-    const parsed = JSON.parse(raw) as Partial<QrLabelSettings>;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return defaults;
+    }
+    const record = parsed as Partial<QrLabelSettings>;
+    const sizeKey: QrLabelSizeKey =
+      record.sizeKey === "custom" || QR_LABEL_SIZES.some((s) => s.key === record.sizeKey)
+        ? (record.sizeKey as QrLabelSizeKey)
+        : defaults.sizeKey;
     return {
-      ...defaults,
-      ...parsed,
-      preset: parsed.preset === "complete" ? "complete" : "minimal",
-      colorMode: parsed.colorMode === "color" ? "color" : "bw",
-      sizeKey: QR_LABEL_SIZES.some((s) => s.key === parsed.sizeKey)
-        ? (parsed.sizeKey as QrLabelSizeKey)
-        : defaults.sizeKey,
-      printMedia: parsed.printMedia === "a4" ? "a4" : "thermal",
+      preset: record.preset === "complete" ? "complete" : "minimal",
+      colorMode: record.colorMode === "color" ? "color" : "bw",
+      sizeKey,
+      customWidthMm: clampDimensionMm(record.customWidthMm, defaults.customWidthMm),
+      customHeightMm: clampDimensionMm(record.customHeightMm, defaults.customHeightMm),
+      offsetXMm: clampOffsetMm(record.offsetXMm, defaults.offsetXMm),
+      offsetYMm: clampOffsetMm(record.offsetYMm, defaults.offsetYMm),
+      printMedia: record.printMedia === "a4" ? "a4" : "thermal",
+      a4CutBorder:
+        typeof record.a4CutBorder === "boolean" ? record.a4CutBorder : defaults.a4CutBorder,
+      showCenterIcon:
+        typeof record.showCenterIcon === "boolean"
+          ? record.showCenterIcon
+          : defaults.showCenterIcon,
+      showHeader:
+        typeof record.showHeader === "boolean" ? record.showHeader : defaults.showHeader,
+      headerText:
+        typeof record.headerText === "string" ? record.headerText : defaults.headerText,
+      showCallout:
+        typeof record.showCallout === "boolean" ? record.showCallout : defaults.showCallout,
+      calloutText:
+        typeof record.calloutText === "string" ? record.calloutText : defaults.calloutText,
+      showInstructions:
+        typeof record.showInstructions === "boolean"
+          ? record.showInstructions
+          : defaults.showInstructions,
+      showFooterMeta:
+        typeof record.showFooterMeta === "boolean"
+          ? record.showFooterMeta
+          : defaults.showFooterMeta,
+      showFooterUrl:
+        typeof record.showFooterUrl === "boolean"
+          ? record.showFooterUrl
+          : defaults.showFooterUrl,
       accentColor:
-        typeof parsed.accentColor === "string" && /^#[0-9a-fA-F]{6}$/.test(parsed.accentColor)
-          ? parsed.accentColor
+        typeof record.accentColor === "string" && /^#[0-9a-fA-F]{6}$/.test(record.accentColor)
+          ? record.accentColor
           : defaults.accentColor,
       baseUrl:
-        typeof parsed.baseUrl === "string" && parsed.baseUrl.trim()
-          ? parsed.baseUrl.trim()
+        typeof record.baseUrl === "string" && record.baseUrl.trim()
+          ? record.baseUrl.trim()
           : defaults.baseUrl,
     };
   } catch {
@@ -148,7 +222,21 @@ export function saveQrLabelSettings(settings: QrLabelSettings): void {
   }
 }
 
-export function getSizeSpec(sizeKey: QrLabelSizeKey): QrLabelSizeSpec {
+export function getSizeSpec(
+  sizeKey: QrLabelSizeKey,
+  customWidthMm = 70,
+  customHeightMm = 70
+): QrLabelSizeSpec {
+  if (sizeKey === "custom") {
+    const widthMm = clampDimensionMm(customWidthMm, 70);
+    const heightMm = clampDimensionMm(customHeightMm, 70);
+    return {
+      key: "custom",
+      label: `${widthMm} × ${heightMm} mm`,
+      widthMm,
+      heightMm,
+    };
+  }
   return QR_LABEL_SIZES.find((item) => item.key === sizeKey) ?? QR_LABEL_SIZES[1]!;
 }
 
@@ -244,7 +332,11 @@ export interface QrLabelSvgProps {
 
 export const QrLabelSvg = forwardRef<SVGSVGElement, QrLabelSvgProps>(
   function QrLabelSvg({ printer, settings, className, style }, ref) {
-    const sizeSpec = getSizeSpec(settings.sizeKey);
+    const sizeSpec = getSizeSpec(
+      settings.sizeKey,
+      settings.customWidthMm,
+      settings.customHeightMm
+    );
     const fullUrl = useMemo(
       () => buildPublicQrUrl(settings.baseUrl, printer.qr_token),
       [settings.baseUrl, printer.qr_token]
@@ -260,7 +352,8 @@ export const QrLabelSvg = forwardRef<SVGSVGElement, QrLabelSvgProps>(
 
     const vbW = sizeSpec.widthMm * 10;
     const vbH = sizeSpec.heightMm * 10;
-    const pad = Math.round(Math.min(vbW, vbH) * 0.055);
+    const isMinimalPreset = settings.preset === "minimal";
+    const pad = Math.round(Math.min(vbW, vbH) * (isMinimalPreset ? 0.025 : 0.055));
     const contentW = vbW - pad * 2;
 
     const isColor = settings.colorMode === "color";
@@ -283,7 +376,7 @@ export const QrLabelSvg = forwardRef<SVGSVGElement, QrLabelSvgProps>(
     const footerUrlHeight = showFooterUrl ? Math.round(vbW * 0.055) : 0;
     const footerHeight = hasFooter ? footerMetaHeight + footerUrlHeight + 10 : 0;
 
-    const gap = Math.round(vbW * 0.025);
+    const gap = Math.round(vbW * (isMinimalPreset ? 0.02 : 0.025));
     const topUsed =
       pad +
       (showHeader ? headerHeight + gap : 0) +

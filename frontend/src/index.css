@@ -310,19 +310,23 @@
     print-color-adjust: exact;
   }
 
-  .qr-print-thermal-page {
+  .qr-print-item {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 2mm;
     display: flex;
     align-items: center;
     justify-content: center;
-    page-break-after: always;
-    break-after: page;
-    page-break-inside: avoid;
+    overflow: hidden;
     break-inside: avoid;
+    page-break-inside: avoid;
+    break-after: page;
+    page-break-after: always;
   }
 
-  .qr-print-thermal-page:last-child {
-    page-break-after: auto;
+  .qr-print-item:last-child {
     break-after: auto;
+    page-break-after: auto;
   }
 
   .qr-print-a4-grid {
